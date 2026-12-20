@@ -32,10 +32,13 @@ jobs:
           for v in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD REF BOT; do
             if [ -z "${!v}" ]; then echo "::error::Не задано секрет $v у Settings → Secrets and variables → Actions"; exit 1; fi
           done
+          case "$SUPABASE_ACCESS_TOKEN" in sbp_*) ;; *) echo "::error::SUPABASE_ACCESS_TOKEN має починатися з sbp_ — створіть його на supabase.com/dashboard/account/tokens"; exit 1;; esac
+          case "$BOT" in *:*) ;; *) echo "::error::TELEGRAM_BOT_TOKEN має вигляд 123456789:AA... — скопіюйте його з повідомлення @BotFather"; exit 1;; esac
+          if ! printf '%s' "$REF" | grep -Eq '^[a-z]{20}$'; then echo "::error::SUPABASE_PROJECT_REF — це 20 малих латинських літер (Project Settings → General → Project ID)"; exit 1; fi
       - name: Database
         run: |
-          supabase link --project-ref "$REF" -p "$SUPABASE_DB_PASSWORD"
-          supabase db push -p "$SUPABASE_DB_PASSWORD" --include-all
+          supabase link --project-ref "$REF"
+          supabase db push --include-all
       - name: Functions
         run: |
           OWNER=$(echo "${{ github.repository_owner }}" | tr 'A-Z' 'a-z')
