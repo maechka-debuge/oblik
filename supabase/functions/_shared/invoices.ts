@@ -20,8 +20,8 @@ export const CATS: Record<string, string> = {
   other: "Інше",
 };
 export const SUBMIT = ["owner", "manager", "store"];
-export const APPROVE = ["owner", "manager"];
-export const PAY = ["accountant", "owner", "manager"];
+export const APPROVE = ["owner"];
+export const PAY = ["accountant", "owner"];
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!));
 export const money = (n: unknown) =>
