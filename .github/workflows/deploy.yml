@@ -47,9 +47,9 @@ jobs:
           OWNER=$(echo "${{ github.repository_owner }}" | tr 'A-Z' 'a-z')
           WEB_URL="https://$OWNER.github.io/${{ github.event.repository.name }}/"
           SECRET=$(printf '%s' "$BOT" | sha256sum | cut -c1-48)
-          supabase secrets set --project-ref "$REF" TELEGRAM_BOT_TOKEN="$BOT" WEBHOOK_SECRET="$SECRET" WEB_URL="$WEB_URL"
-          supabase functions deploy api --project-ref "$REF" --no-verify-jwt
-          supabase functions deploy bot --project-ref "$REF" --no-verify-jwt
+          supabase secrets set --yes --project-ref "$REF" TELEGRAM_BOT_TOKEN="$BOT" WEBHOOK_SECRET="$SECRET" WEB_URL="$WEB_URL"
+          supabase functions deploy api --yes --project-ref "$REF" --no-verify-jwt
+          supabase functions deploy bot --yes --project-ref "$REF" --no-verify-jwt
       - name: Telegram webhook and menu
         run: |
           OWNER=$(echo "${{ github.repository_owner }}" | tr 'A-Z' 'a-z')
