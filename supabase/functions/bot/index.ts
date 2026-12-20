@@ -43,7 +43,8 @@ async function owners(): Promise<number[]> {
 async function onMessage(m: any) {
   const u = m.from, chat = m.chat.id, text: string = m.text ?? "";
   if (m.chat.type !== "private") return;
-  let { data: me } = await sb.from("staff").select("*").eq("tg_id", u.id).maybeSingle();
+  let { data: me, error } = await sb.from("staff").select("*").eq("tg_id", u.id).maybeSingle();
+  if (error) { console.error(error); await send(chat, "Сервер тимчасово недоступний. Спробуйте за хвилину."); return; }
   if (!me) {
     const ow = await owners();
     me = { tg_id: u.id, name: fullName(u), username: u.username ?? "", role: ow.length ? "pending" : "owner" };

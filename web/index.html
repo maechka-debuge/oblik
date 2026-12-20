@@ -167,7 +167,7 @@ const ERR={forbidden:'Недостатньо прав для цієї дії.',u
 async function api(action,body={}){
   let r;try{r=await fetch(API,{method:'POST',headers:{'content-type':'application/json','x-auth':AUTH},body:JSON.stringify({action,...body})})}catch(er){const e=new Error('offline');e.code='offline';throw e}
   let j={};try{j=await r.json()}catch(er){}
-  if(!r.ok){const e=new Error(j.error||'http_'+r.status);e.code=j.error||'server_error';e.role=j.role;throw e}
+  if(!r.ok){const e=new Error(j.error||'http_'+r.status);e.code=j.error||'server_error';e.role=j.role;e.detail=j.detail||'';throw e}
   return j;
 }
 const errText=e=>ERR[e&&e.code]||(e&&e.code==='offline'?'Немає зв’язку. Перевірте інтернет і спробуйте ще раз.':'Не вдалося виконати. Спробуйте ще раз.');
@@ -198,7 +198,7 @@ function gate(){
     expired:'<div class="empty"><p><b>Посилання для входу застаріло.</b></p><p>Напишіть боту /web, щоб отримати нове.</p></div>',
     pending:'<div class="empty"><p><b>Запит на доступ надіслано власнику.</b></p><p>Щойно він його підтвердить, бот надішле повідомлення. Потім відкрийте облік знову.</p></div>',
     blocked:'<div class="empty"><p><b>Доступ закрито.</b></p><p>Зверніться до власника.</p></div>',
-    error:'<div class="empty"><p><b>Немає зв’язку з сервером.</b></p><p>Перевірте інтернет.</p><button class="btn p" data-a="retry">Спробувати ще раз</button></div>'};
+    error:'<div class="empty"><p><b>Немає зв’язку з сервером.</b></p><p>Перевірте інтернет.</p><button class="btn p" data-a="retry">Спробувати ще раз</button><p class="muted" style="font-size:12px;margin-top:16px">'+esc(S.errDetail||'')+'</p></div>'};
   return m[S.auth]||m.checking;
 }
 function render(){
@@ -584,6 +584,7 @@ async function start(){
     if(er.code==='unauthorized'){try{localStorage.removeItem('oblik_session')}catch(e){}S.auth=TG&&TG.initData?'error':'nologin'}
     else if(er.code==='no_access')S.auth=er.role==='blocked'?'blocked':'pending';
     else S.auth='error';
+    S.errDetail=er.detail||er.code||String(er&&er.message||er);
     render();
   }
 }

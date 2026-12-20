@@ -28,13 +28,16 @@ async function who(req: Request): Promise<Who | null> {
   if (a.startsWith("tma ")) {
     const u = await verifyInitData(a.slice(4));
     if (!u) return null;
-    const { data } = await sb.from("staff").select("tg_id,name,role").eq("tg_id", u.id).maybeSingle();
+    const { data, error } = await sb.from("staff").select("tg_id,name,role").eq("tg_id", u.id).maybeSingle();
+    if (error) throw error;
     if (data) return data as Who;
     // Новий користувач: записуємо як «очікує доступу»; першого в системі робимо власником.
-    const { count } = await sb.from("staff").select("tg_id", { count: "exact", head: true }).eq("role", "owner");
+    const { count, error: e2 } = await sb.from("staff").select("tg_id", { count: "exact", head: true }).eq("role", "owner");
+    if (e2) throw e2;
     const role = count ? "pending" : "owner";
     const row = { tg_id: u.id, name: fullName(u), username: u.username ?? "", role };
-    await sb.from("staff").upsert(row);
+    const { error: e3 } = await sb.from("staff").upsert(row);
+    if (e3) throw e3;
     return row;
   }
   if (a.startsWith("session ")) {
@@ -104,7 +107,8 @@ Deno.serve(async (req) => {
     return json({ token: t });
   }
 
-  const w = await who(req);
+  let w: Who | null;
+  try { w = await who(req); } catch (e) { console.error(e); return json({ error: "server_error", detail: String((e as any)?.message ?? e) }, 500); }
   if (!w) return json({ error: "unauthorized" }, 401);
   if (body.action === "me") return json({ tg_id: w.tg_id, name: w.name, role: w.role });
   if (!ACTIVE.includes(w.role)) return json({ error: "no_access", role: w.role }, 403);
@@ -181,6 +185,6 @@ Deno.serve(async (req) => {
     }
   } catch (e) {
     console.error(e);
-    return json({ error: "server_error" }, 500);
+    return json({ error: "server_error", detail: String((e as any)?.message ?? e) }, 500);
   }
 });
