@@ -1,0 +1,186 @@
+// API застосунку. Кожен запит перевіряє, хто це (Telegram initData або сесія з веб-входу), і що йому дозволено.
+import { sb, verifyInitData, token, fullName, tg, ROLES } from "../_shared/common.ts";
+
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-headers": "x-auth, content-type, authorization, apikey",
+  "access-control-allow-methods": "POST, OPTIONS",
+};
+const json = (b: unknown, status = 200) =>
+  new Response(JSON.stringify(b), { status, headers: { ...CORS, "content-type": "application/json" } });
+
+const COLS = ["clients", "products", "orders", "production", "shipments"] as const;
+type Col = typeof COLS[number];
+const MONEY = ["owner", "manager"];
+const WRITE: Record<Col, string[]> = {
+  clients: ["owner", "manager"],
+  products: ["owner", "manager"],
+  orders: ["owner", "manager"],
+  production: ["owner", "manager", "store", "worker"],
+  shipments: ["owner", "manager", "store"],
+};
+const ACTIVE = ["owner", "manager", "store", "worker"];
+
+type Who = { tg_id: number; name: string; role: string };
+
+async function who(req: Request): Promise<Who | null> {
+  const a = req.headers.get("x-auth") ?? "";
+  if (a.startsWith("tma ")) {
+    const u = await verifyInitData(a.slice(4));
+    if (!u) return null;
+    const { data } = await sb.from("staff").select("tg_id,name,role").eq("tg_id", u.id).maybeSingle();
+    if (data) return data as Who;
+    // Новий користувач: записуємо як «очікує доступу»; першого в системі робимо власником.
+    const { count } = await sb.from("staff").select("tg_id", { count: "exact", head: true }).eq("role", "owner");
+    const role = count ? "pending" : "owner";
+    const row = { tg_id: u.id, name: fullName(u), username: u.username ?? "", role };
+    await sb.from("staff").upsert(row);
+    return row;
+  }
+  if (a.startsWith("session ")) {
+    const { data } = await sb.from("sessions").select("tg_id,expires_at").eq("token", a.slice(8)).eq("kind", "session").maybeSingle();
+    if (!data || new Date(data.expires_at) < new Date()) return null;
+    const { data: s } = await sb.from("staff").select("tg_id,name,role").eq("tg_id", data.tg_id).maybeSingle();
+    return (s as Who) ?? null;
+  }
+  return null;
+}
+
+function strip(col: Col, d: Record<string, unknown>, role: string) {
+  if (MONEY.includes(role)) return d;
+  if (col === "orders") {
+    const o = { ...d } as Record<string, unknown>;
+    o.items = ((o.items as Record<string, unknown>[]) ?? []).map(({ price: _p, ...i }) => i);
+    delete o.payment;
+    delete o.contract;
+    return o;
+  }
+  if (col === "products") {
+    const { price: _p, ...p } = d;
+    return p;
+  }
+  if (col === "clients") return { id: d.id, name: d.name };
+  return d;
+}
+
+async function load(w: Who) {
+  const out: Record<string, unknown> = {};
+  for (const c of COLS) {
+    const rows: Record<string, unknown>[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await sb.from(c).select("data").range(from, from + 999);
+      if (error) throw error;
+      rows.push(...data.map((r) => strip(c, r.data, w.role)));
+      if (data.length < 1000) break;
+    }
+    out[c] = w.role === "worker" && c === "orders" ? rows.filter((o) => o.status === "accepted") : rows;
+  }
+  const paths = (out.shipments as Record<string, unknown>[]).map((s) => s.photo).filter(Boolean) as string[];
+  const photos: Record<string, string> = {};
+  if (paths.length) {
+    const { data } = await sb.storage.from("docs").createSignedUrls(paths, 3600 * 6);
+    (data ?? []).forEach((x) => { if (x.signedUrl && x.path) photos[x.path] = x.signedUrl; });
+  }
+  out.photos = photos;
+  return out;
+}
+
+async function audit(w: Who, tbl: string, id: string, action: string, before: unknown, after: unknown) {
+  await sb.from("audit").insert({ tg_id: w.tg_id, tbl, row_id: id, action, before, after });
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  let body: Record<string, any> = {};
+  try { body = await req.json(); } catch { return json({ error: "bad_request" }, 400); }
+
+  // Вхід у веб-версію за одноразовим кодом із бота.
+  if (body.action === "login") {
+    const { data } = await sb.from("sessions").select("tg_id,expires_at").eq("token", String(body.code ?? "")).eq("kind", "login").maybeSingle();
+    if (!data || new Date(data.expires_at) < new Date()) return json({ error: "login_expired" }, 401);
+    await sb.from("sessions").delete().eq("token", String(body.code));
+    const t = token();
+    await sb.from("sessions").insert({ token: t, tg_id: data.tg_id, kind: "session", expires_at: new Date(Date.now() + 30 * 86400e3).toISOString() });
+    return json({ token: t });
+  }
+
+  const w = await who(req);
+  if (!w) return json({ error: "unauthorized" }, 401);
+  if (body.action === "me") return json({ tg_id: w.tg_id, name: w.name, role: w.role });
+  if (!ACTIVE.includes(w.role)) return json({ error: "no_access", role: w.role }, 403);
+
+  try {
+    switch (body.action) {
+      case "load":
+        return json(await load(w));
+
+      case "put": {
+        const col = body.col as Col, doc = body.doc as Record<string, any>;
+        if (!COLS.includes(col) || !doc?.id) return json({ error: "bad_request" }, 400);
+        if (!WRITE[col].includes(w.role)) return json({ error: "forbidden" }, 403);
+        const { data: prev } = await sb.from(col).select("data,updated_by").eq("id", doc.id).maybeSingle();
+        if (prev && (col === "production" || col === "shipments") && !MONEY.includes(w.role)) {
+          return json({ error: "forbidden" }, 403); // записи виконання змінюють лише власники/менеджер
+        }
+        const data = { ...doc, author: prev?.data?.author ?? w.tg_id, authorName: prev?.data?.authorName ?? w.name };
+        const { error } = await sb.from(col).upsert({ id: doc.id, data, updated_at: new Date().toISOString(), updated_by: w.tg_id });
+        if (error) throw error;
+        await audit(w, col, doc.id, prev ? "update" : "insert", prev?.data ?? null, data);
+        return json({ ok: true, doc: strip(col, data, w.role) });
+      }
+
+      case "del": {
+        const col = body.col as Col, id = String(body.id ?? "");
+        if (!COLS.includes(col) || !id) return json({ error: "bad_request" }, 400);
+        const { data: prev } = await sb.from(col).select("data").eq("id", id).maybeSingle();
+        if (!prev) return json({ ok: true });
+        const own = (col === "production" || col === "shipments") && prev.data.author === w.tg_id &&
+          Date.now() - Number(prev.data.createdAt ?? 0) < 86400e3;
+        if (!MONEY.includes(w.role) && !own) return json({ error: "forbidden" }, 403);
+        const { error } = await sb.from(col).delete().eq("id", id);
+        if (error) throw error;
+        await audit(w, col, id, "delete", prev.data, null);
+        return json({ ok: true });
+      }
+
+      case "upload": {
+        if (!WRITE.shipments.includes(w.role)) return json({ error: "forbidden" }, 403);
+        const type = String(body.type ?? "");
+        const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" }[type];
+        if (!ext) return json({ error: "unsupported_type" }, 400);
+        const bytes = Uint8Array.from(atob(String(body.b64 ?? "")), (c) => c.charCodeAt(0));
+        if (!bytes.length || bytes.length > 10 * 1024 * 1024) return json({ error: "too_large" }, 400);
+        const path = `ship/${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${ext}`;
+        const { error } = await sb.storage.from("docs").upload(path, bytes, { contentType: type });
+        if (error) throw error;
+        const { data } = await sb.storage.from("docs").createSignedUrl(path, 3600 * 6);
+        return json({ path, url: data?.signedUrl, type });
+      }
+
+      case "staff": {
+        if (w.role !== "owner") return json({ error: "forbidden" }, 403);
+        const { data } = await sb.from("staff").select("tg_id,name,username,role,created_at").order("created_at");
+        return json({ staff: data });
+      }
+
+      case "setRole": {
+        if (w.role !== "owner") return json({ error: "forbidden" }, 403);
+        const id = Number(body.tg_id), role = String(body.role);
+        if (!ROLES[role] || id === w.tg_id) return json({ error: "bad_request" }, 400);
+        const { data: prev } = await sb.from("staff").select("*").eq("tg_id", id).maybeSingle();
+        await sb.from("staff").update({ role, updated_at: new Date().toISOString() }).eq("tg_id", id);
+        await audit(w, "staff", String(id), "role", prev, { role });
+        if (prev && prev.role !== role && ["manager", "store", "worker"].includes(role)) {
+          await tg("sendMessage", { chat_id: id, text: `Вам відкрито доступ до обліку: ${ROLES[role]}. Натисніть кнопку «Облік» внизу чату.` }).catch(() => {});
+        }
+        return json({ ok: true });
+      }
+
+      default:
+        return json({ error: "unknown_action" }, 400);
+    }
+  } catch (e) {
+    console.error(e);
+    return json({ error: "server_error" }, 500);
+  }
+});

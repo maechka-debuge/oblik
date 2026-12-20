@@ -1,0 +1,7 @@
+project_id = "oblik"
+
+[functions.api]
+verify_jwt = false
+
+[functions.bot]
+verify_jwt = false

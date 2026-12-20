@@ -1,0 +1,74 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      BOT: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Check secrets
+        run: |
+          for v in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD REF BOT; do
+            if [ -z "${!v}" ]; then echo "::error::Не задано секрет $v у Settings → Secrets and variables → Actions"; exit 1; fi
+          done
+      - name: Database
+        run: |
+          supabase link --project-ref "$REF" -p "$SUPABASE_DB_PASSWORD"
+          supabase db push -p "$SUPABASE_DB_PASSWORD" --include-all
+      - name: Functions
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr 'A-Z' 'a-z')
+          WEB_URL="https://$OWNER.github.io/${{ github.event.repository.name }}/"
+          SECRET=$(printf '%s' "$BOT" | sha256sum | cut -c1-48)
+          supabase secrets set --project-ref "$REF" TELEGRAM_BOT_TOKEN="$BOT" WEBHOOK_SECRET="$SECRET" WEB_URL="$WEB_URL"
+          supabase functions deploy api --project-ref "$REF" --no-verify-jwt
+          supabase functions deploy bot --project-ref "$REF" --no-verify-jwt
+      - name: Telegram webhook and menu
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr 'A-Z' 'a-z')
+          WEB_URL="https://$OWNER.github.io/${{ github.event.repository.name }}/"
+          SECRET=$(printf '%s' "$BOT" | sha256sum | cut -c1-48)
+          curl -sf "https://api.telegram.org/bot$BOT/setWebhook" -d "url=https://$REF.supabase.co/functions/v1/bot" -d "secret_token=$SECRET" -d 'allowed_updates=["message","callback_query"]' > /dev/null
+          curl -sf "https://api.telegram.org/bot$BOT/setChatMenuButton" -H 'content-type: application/json' \
+            -d "{\"menu_button\":{\"type\":\"web_app\",\"text\":\"Облік\",\"web_app\":{\"url\":\"$WEB_URL\"}}}" > /dev/null
+          curl -sf "https://api.telegram.org/bot$BOT/setMyCommands" -H 'content-type: application/json' \
+            -d '{"commands":[{"command":"today","description":"Що відвантажити сьогодні"},{"command":"web","description":"Вхід з комп’ютера"},{"command":"start","description":"Моя роль і кнопка обліку"}]}' > /dev/null
+          echo "Бот і меню налаштовано"
+
+  web:
+    runs-on: ubuntu-latest
+    needs: backend
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Config
+        run: echo "window.OBLIK_API='https://${{ secrets.SUPABASE_PROJECT_REF }}.supabase.co/functions/v1/api';" > web/config.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deploy
+        uses: actions/deploy-pages@v4
