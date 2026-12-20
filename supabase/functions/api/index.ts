@@ -86,8 +86,8 @@ async function load(w: Who) {
     const { data, error } = await sb.from("invoices").select("data").order("updated_at", { ascending: false }).limit(1000);
     if (error) throw error;
     inv = (data ?? []).map((r) => r.data);
-    // Склад і менеджер бачать лише рахунки, які подали самі; погоджує тільки власник.
-    if (w.role === "store" || w.role === "manager") inv = inv.filter((x) => x.createdBy === w.tg_id);
+    // Склад бачить лише свої рахунки; менеджер — усі, але без права погоджувати.
+    if (w.role === "store") inv = inv.filter((x) => x.createdBy === w.tg_id);
     if (w.role === "accountant") inv = inv.filter((x) => ["sent", "paid", "received"].includes(x.status));
   }
   out.invoices = inv;

@@ -584,7 +584,7 @@ function vStaff(){
   if(!S.staff){S.staff=[];api('staff').then(r=>{S.staff=r.staff||[];refresh()}).catch(e=>{S.staff=null;toast(errText(e))});return'<div class="sec"><h3>Працівники</h3><p class="muted">Завантаження…</p></div>'}
   return`<div class="sec"><h3>Працівники · ${S.staff.length}</h3><p class="muted" style="font-size:13px;margin:0 0 6px">Щоб додати людину, хай вона напише боту /start. Вам прийде запит із кнопками ролей. Тут роль можна змінити будь-коли.</p>
   ${S.staff.map(p=>`<div class="ref"><div><div>${esc(p.name)}</div><div class="muted" style="font-size:13px">${p.username?'@'+esc(p.username):'ID '+esc(p.tg_id)}</div></div>${p.tg_id===S.me.tg_id?'<span class="st s1">Власник (ви)</span>':`<select data-staff="${esc(p.tg_id)}" style="width:150px">${Object.entries(ROLE).map(([k,l])=>opt(k,l,p.role)).join('')}</select>`}</div>`).join('')}
-  <p class="muted" style="font-size:13px;margin:10px 0 0">Склад бачить замовлення і графіки без цін, записує виготовлення і відвантаження. Робітник лише записує виготовлене. Бухгалтер бачить лише рахунки до оплати і відмічає оплату. Менеджер працює із замовленнями і довідниками, рахунки лише подає; погоджуєте їх тільки ви.</p></div>`;
+  <p class="muted" style="font-size:13px;margin:10px 0 0">Склад бачить замовлення і графіки без цін, записує виготовлення і відвантаження. Робітник лише записує виготовлене. Бухгалтер бачить лише рахунки до оплати і відмічає оплату. Менеджер працює із замовленнями і довідниками, бачить усі рахунки, але лише подає їх; погоджуєте тільки ви.</p></div>`;
 }
 function vRefs(){
   return vStaff()+Object.entries(REF).map(([col,r])=>{
