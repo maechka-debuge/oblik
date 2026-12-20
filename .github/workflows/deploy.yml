@@ -41,7 +41,7 @@ jobs:
       - name: Database
         run: |
           supabase link --project-ref "$REF"
-          supabase db push --include-all
+          supabase db push --remote --include-all --yes
       - name: Functions
         run: |
           OWNER=$(echo "${{ github.repository_owner }}" | tr 'A-Z' 'a-z')
