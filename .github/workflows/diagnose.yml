@@ -20,7 +20,7 @@ jobs:
           for SQL in "select timestamp, event_message, metadata from function_logs order by timestamp desc limit 40" \
                      "select timestamp, event_message, response.status_code from function_edge_logs cross join unnest(metadata) as m cross join unnest(m.response) as response order by timestamp desc limit 20"; do
             echo "=== $SQL"
-            curl -s -G "https://api.supabase.com/v1/projects/$R/analytics/endpoints/logs.all" \
+            curl -s -G "https://api.supabase.com/v1/projects/$R/analytics/endpoints/logs" \
               -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
               --data-urlencode "sql=$SQL" --data-urlencode "iso_timestamp_start=$START" --data-urlencode "iso_timestamp_end=$END" \
               | python3 -c "import sys,json; d=json.load(sys.stdin); [print(json.dumps(r,ensure_ascii=False)[:600]) for r in (d.get('result') or [])] or print(json.dumps(d)[:800])"
