@@ -147,11 +147,11 @@ export async function act(w: Who, id: string, action: string, extra: Record<stri
       await tg("sendMessage", { chat_id: inv.createdBy, parse_mode: "HTML", text: "❌ Рахунок відхилено" + (inv.rejectReason ? ": " + esc(inv.rejectReason) : "") + "\n" + s });
     }
     if (action === "paid") {
-      for (const o of await others(APPROVE)) await tg("sendMessage", { chat_id: o, parse_mode: "HTML", text: `✅ Бухгалтер оплатив рахунок (${esc(w.name)})\n` + s });
+      for (const o of await others(["owner"])) await tg("sendMessage", { chat_id: o, parse_mode: "HTML", text: `✅ Бухгалтер оплатив рахунок (${esc(w.name)})\n` + s });
       if (inv.createdBy !== w.tg_id) await tg("sendMessage", { chat_id: inv.createdBy, parse_mode: "HTML", text: "✅ Рахунок оплачено, можна забирати товар.\n" + s, reply_markup: kbRecv(inv.id) });
     }
     if (action === "received") {
-      for (const o of await others(APPROVE)) await tg("sendMessage", { chat_id: o, parse_mode: "HTML", text: `📦 Товар за рахунком отримано (${esc(w.name)})\n` + s });
+      for (const o of await others(["owner"])) await tg("sendMessage", { chat_id: o, parse_mode: "HTML", text: `📦 Товар за рахунком отримано (${esc(w.name)})\n` + s });
     }
   } catch (e) {
     console.error("notify", e);

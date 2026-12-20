@@ -487,7 +487,7 @@ function vInv(){
   h+=`<div class="chips">${Object.entries(IFILT).map(([k,[l,f]])=>`<button class="chip${S.invF===k?' on':''}" data-a="invF" data-k="${k}">${l} · ${all.filter(f).length}</button>`).join('')}</div>`;
   const list=all.filter(IFILT[S.invF][1]);
   h+=list.length?list.map(invCard).join(''):`<div class="empty">${all.length?'У цьому фільтрі порожньо.':canSubmit()?'<p><b>Рахунків ще немає.</b></p><p>Надішліть боту PDF або фото рахунку з підписом «сума постачальник», або натисніть «+ Рахунок на оплату».</p>':'Рахунків до оплати немає.'}</div>`;
-  if(canApprove())h+=vExpenses(all);
+  if(role()==='owner')h+=vExpenses(all);
   return h;
 }
 function vExpenses(all){

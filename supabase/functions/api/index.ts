@@ -87,6 +87,8 @@ async function load(w: Who) {
     if (error) throw error;
     inv = (data ?? []).map((r) => r.data);
     if (w.role === "store") inv = inv.filter((x) => x.createdBy === w.tg_id);
+    // Менеджер не бачить витрат: оплачені рахунки лише ті, що подав сам.
+    if (w.role === "manager") inv = inv.filter((x) => !["paid", "received"].includes(x.status) || x.createdBy === w.tg_id);
     if (w.role === "accountant") inv = inv.filter((x) => ["sent", "paid", "received"].includes(x.status));
   }
   out.invoices = inv;
