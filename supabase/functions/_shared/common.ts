@@ -13,6 +13,7 @@ export const ROLES: Record<string, string> = {
   manager: "Менеджер",
   store: "Склад",
   worker: "Робітник",
+  accountant: "Бухгалтер",
   pending: "Очікує доступу",
   blocked: "Заблоковано",
 };

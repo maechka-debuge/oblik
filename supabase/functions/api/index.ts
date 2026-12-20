@@ -1,5 +1,6 @@
 // API застосунку. Кожен запит перевіряє, хто це (Telegram initData або сесія з веб-входу), і що йому дозволено.
 import { sb, verifyInitData, token, fullName, tg, ROLES } from "../_shared/common.ts";
+import { act, notifyNew, SUBMIT, APPROVE, CATS } from "../_shared/invoices.ts";
 
 const CORS = {
   "access-control-allow-origin": "*",
@@ -19,7 +20,7 @@ const WRITE: Record<Col, string[]> = {
   production: ["owner", "manager", "store", "worker"],
   shipments: ["owner", "manager", "store"],
 };
-const ACTIVE = ["owner", "manager", "store", "worker"];
+const ACTIVE = ["owner", "manager", "store", "worker", "accountant"];
 
 type Who = { tg_id: number; name: string; role: string };
 
@@ -68,7 +69,9 @@ function strip(col: Col, d: Record<string, unknown>, role: string) {
 
 async function load(w: Who) {
   const out: Record<string, unknown> = {};
-  for (const c of COLS) {
+  const cols = w.role === "accountant" ? [] : COLS;
+  for (const c of COLS) out[c] = [];
+  for (const c of cols) {
     const rows: Record<string, unknown>[] = [];
     for (let from = 0; ; from += 1000) {
       const { data, error } = await sb.from(c).select("data").range(from, from + 999);
@@ -78,7 +81,19 @@ async function load(w: Who) {
     }
     out[c] = w.role === "worker" && c === "orders" ? rows.filter((o) => o.status === "accepted") : rows;
   }
-  const paths = (out.shipments as Record<string, unknown>[]).map((s) => s.photo).filter(Boolean) as string[];
+  let inv: Record<string, any>[] = [];
+  if (w.role !== "worker") {
+    const { data, error } = await sb.from("invoices").select("data").order("updated_at", { ascending: false }).limit(1000);
+    if (error) throw error;
+    inv = (data ?? []).map((r) => r.data);
+    if (w.role === "store") inv = inv.filter((x) => x.createdBy === w.tg_id);
+    if (w.role === "accountant") inv = inv.filter((x) => ["sent", "paid", "received"].includes(x.status));
+  }
+  out.invoices = inv;
+  const paths = [
+    ...(out.shipments as Record<string, unknown>[]).map((s) => s.photo),
+    ...inv.flatMap((x) => (x.files ?? []).map((f: any) => f.path)),
+  ].filter(Boolean) as string[];
   const photos: Record<string, string> = {};
   if (paths.length) {
     const { data } = await sb.storage.from("docs").createSignedUrls(paths, 3600 * 6);
@@ -148,17 +163,55 @@ Deno.serve(async (req) => {
       }
 
       case "upload": {
-        if (!WRITE.shipments.includes(w.role)) return json({ error: "forbidden" }, 403);
+        if (![...WRITE.shipments, ...SUBMIT].includes(w.role)) return json({ error: "forbidden" }, 403);
         const type = String(body.type ?? "");
         const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" }[type];
         if (!ext) return json({ error: "unsupported_type" }, 400);
         const bytes = Uint8Array.from(atob(String(body.b64 ?? "")), (c) => c.charCodeAt(0));
         if (!bytes.length || bytes.length > 10 * 1024 * 1024) return json({ error: "too_large" }, 400);
-        const path = `ship/${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${ext}`;
+        const path = `${body.kind === "inv" ? "inv" : "ship"}/${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${ext}`;
         const { error } = await sb.storage.from("docs").upload(path, bytes, { contentType: type });
         if (error) throw error;
         const { data } = await sb.storage.from("docs").createSignedUrl(path, 3600 * 6);
         return json({ path, url: data?.signedUrl, type });
+      }
+
+      case "invSave": {
+        const d = body.doc as Record<string, any>;
+        if (!d?.id) return json({ error: "bad_request" }, 400);
+        const { data: prevRow } = await sb.from("invoices").select("data").eq("id", d.id).maybeSingle();
+        const prev = prevRow?.data;
+        const fields = {
+          supplier: String(d.supplier ?? "").trim().slice(0, 200),
+          amount: d.amount === "" || d.amount === null || d.amount === undefined ? null : Math.round(Number(d.amount) * 100) / 100,
+          purpose: String(d.purpose ?? "").trim().slice(0, 500),
+          category: CATS[d.category] ? d.category : "materials",
+          orderId: String(d.orderId ?? ""),
+          number: String(d.number ?? "").trim().slice(0, 60),
+          files: (Array.isArray(d.files) ? d.files : []).slice(0, 10).map((f: any) => ({ path: String(f.path ?? ""), type: String(f.type ?? ""), tgFileId: f.tgFileId ?? "", kind: f.kind ?? "" })),
+        };
+        if (fields.amount !== null && !(fields.amount > 0)) return json({ error: "bad_amount" }, 400);
+        let inv: Record<string, any>;
+        if (!prev) {
+          if (!SUBMIT.includes(w.role)) return json({ error: "forbidden" }, 403);
+          inv = { id: d.id, ...fields, status: "new", createdBy: w.tg_id, createdByName: w.name, createdAt: Date.now(), hist: [{ at: Date.now(), by: w.tg_id, name: w.name, a: "create" }] };
+        } else {
+          const may = APPROVE.includes(w.role) || (prev.createdBy === w.tg_id && prev.status === "new");
+          if (!may) return json({ error: "forbidden" }, 403);
+          inv = { ...prev, ...fields, hist: [...(prev.hist ?? []), { at: Date.now(), by: w.tg_id, name: w.name, a: "edit" }] };
+        }
+        const { error } = await sb.from("invoices").upsert({ id: inv.id, data: inv, updated_at: new Date().toISOString(), updated_by: w.tg_id });
+        if (error) throw error;
+        await audit(w, "invoices", inv.id, prev ? "update" : "insert", prev ?? null, inv);
+        const becameReady = inv.status === "new" && Number(inv.amount) > 0 && !(prev && Number(prev.amount) > 0);
+        if (becameReady) await notifyNew(inv).catch((e) => console.error(e));
+        return json({ ok: true, doc: inv });
+      }
+
+      case "invAct": {
+        const r = await act(w, String(body.id ?? ""), String(body.act ?? ""), { reason: body.reason, date: body.date });
+        if (r.error) return json({ error: "invalid_state", detail: r.error }, 409);
+        return json({ ok: true, doc: r.inv });
       }
 
       case "staff": {

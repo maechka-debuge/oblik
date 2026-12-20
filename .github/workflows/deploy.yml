@@ -59,7 +59,7 @@ jobs:
           curl -sf "https://api.telegram.org/bot$BOT/setChatMenuButton" -H 'content-type: application/json' \
             -d "{\"menu_button\":{\"type\":\"web_app\",\"text\":\"Облік\",\"web_app\":{\"url\":\"$WEB_URL\"}}}" > /dev/null
           curl -sf "https://api.telegram.org/bot$BOT/setMyCommands" -H 'content-type: application/json' \
-            -d '{"commands":[{"command":"today","description":"Що відвантажити сьогодні"},{"command":"web","description":"Вхід з комп’ютера"},{"command":"start","description":"Моя роль і кнопка обліку"}]}' > /dev/null
+            -d '{"commands":[{"command":"today","description":"Що відвантажити сьогодні"},{"command":"web","description":"Вхід з комп’ютера"},{"command":"pay","description":"Рахунки до оплати"},{"command":"start","description":"Моя роль і кнопка обліку"}]}' > /dev/null
           echo "Бот і меню налаштовано"
 
   web:

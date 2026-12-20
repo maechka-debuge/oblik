@@ -179,19 +179,19 @@ async function put(col,obj){
 async function del(col,id){try{await api('del',{col,id})}catch(e){toast(errText(e));throw e}const c={...S[col]};delete c[id];S[col]=c}
 async function loadAll(){
   const r=await api('load');
-  ['clients','products','orders','production','shipments'].forEach(c=>{S[c]=Object.fromEntries((r[c]||[]).map(x=>[x.id,x]))});
+  ['clients','products','orders','production','shipments','invoices'].forEach(c=>{S[c]=Object.fromEntries((r[c]||[]).map(x=>[x.id,x]))});
   S.photos={...S.photos,...(r.photos||{})};Object.keys(S.ready).forEach(k=>S.ready[k]=true);S.err='';
 }
-function refresh(){if(S.view==='edit'||S.refEdit)return;if(S.view==='rec'&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#main input,#main select'))return;render()}
+function refresh(){if(S.view==='edit'||S.view==='invEdit'||S.refEdit)return;if(S.view==='rec'&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#main input,#main select'))return;render()}
 
 function banner(){
   if(S.err)return`<div class="banner bad">${esc(S.err)}</div>`;
   return'';
 }
-function top(){return S.view==='order'||S.view==='edit'?'list':S.view}
+function top(){return S.view==='order'||S.view==='edit'?'list':S.view==='invEdit'?'inv':S.view}
 
-const NAV={list:['Замовлення','<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'],rec:['Записати','<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'],cal:['Календар','<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'],refs:['Довідники','<path d="M4 5h16v14H4z"/><path d="M4 9h16M9 9v10"/>']};
-const tabs=()=>({owner:['list','rec','cal','refs'],manager:['list','rec','cal','refs'],store:['list','rec','cal'],worker:['rec']})[S.me&&S.me.role]||[];
+const NAV={list:['Замовлення','<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'],rec:['Записати','<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'],cal:['Календар','<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'],refs:['Довідники','<path d="M4 5h16v14H4z"/><path d="M4 9h16M9 9v10"/>'],inv:['Рахунки','<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>']};
+const tabs=()=>({owner:['list','rec','inv','cal','refs'],manager:['list','rec','inv','cal','refs'],store:['list','rec','inv','cal'],worker:['rec'],accountant:['inv']})[S.me&&S.me.role]||[];
 function gate(){
   const m={checking:'<p class="muted">Завантаження…</p>',
     nologin:'<div class="empty"><p><b>Відкрийте облік через Telegram-бота.</b></p><p>Щоб увійти з комп’ютера, напишіть боту команду /web і перейдіть за посиланням, яке він надішле.</p></div>',
@@ -207,10 +207,10 @@ function render(){
   nav.innerHTML=T.map(v=>`<button data-v="${v}" class="${v===top()?'on':''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">${NAV[v][1]}</svg>${NAV[v][0]}</button>`).join('');
   if(S.auth!=='ok'){$('#ttl').textContent='Облік';$('#main').innerHTML=gate();return}
 
-  $('#ttl').textContent={list:'Замовлення',order:'Замовлення',edit:S.draft&&S.orders[S.draft.id]?'Редагування':'Нове замовлення',rec:'Записати',cal:'Календар',refs:'Довідники'}[S.view];
+  $('#ttl').textContent={list:'Замовлення',order:'Замовлення',edit:S.draft&&S.orders[S.draft.id]?'Редагування':'Нове замовлення',rec:'Записати',inv:'Рахунки',invEdit:'Рахунок',cal:'Календар',refs:'Довідники'}[S.view];
   S.dv=Object.fromEntries(Object.values(S.orders).map(o=>[o.id,derive(o)]));
   const loading=!Object.values(S.ready).every(Boolean);
-  $('#main').innerHTML=banner()+(loading&&S.view!=='edit'?'<p class="muted">Завантаження…</p>':({list:vList,order:vOrder,edit:vEdit,rec:vRec,cal:vCal,refs:vRefs})[S.view]());
+  $('#main').innerHTML=banner()+(loading&&S.view!=='edit'?'<p class="muted">Завантаження…</p>':({list:vList,order:vOrder,edit:vEdit,rec:vRec,inv:vInv,invEdit:vInvEdit,cal:vCal,refs:vRefs})[S.view]());
 }
 
 /* ---------- list ---------- */
@@ -445,6 +445,104 @@ async function recSave(){
   render();toast('Записано');
 }
 
+/* ---------- invoices ---------- */
+const IST={new:['На погодженні','s2'],sent:['Передано бухгалтеру','s1'],paid:['Оплачено','s4'],received:['Товар отримано','s5'],rejected:['Відхилено','s6']};
+const ICAT={materials:'Матеріали',boxes:'Покупні вироби, коробки',cutting:'Порізка, субпідряд',fittings:'Фурнітура, комплектуючі',delivery:'Доставка',other:'Інше'};
+const role=()=>S.me&&S.me.role;
+const canSubmit=()=>['owner','manager','store'].includes(role());
+const canApprove=()=>['owner','manager'].includes(role());
+const canPay=()=>['accountant','owner','manager'].includes(role());
+const IFILT={new:['На погодженні',x=>x.status==='new'],sent:['До оплати',x=>x.status==='sent'],paid:['Оплачено',x=>x.status==='paid'],received:['Отримано',x=>x.status==='received'],rejected:['Відхилено',x=>x.status==='rejected'],all:['Усі',()=>true]};
+const fmtTs=t=>t?new Date(t).toLocaleDateString('uk-UA',{day:'numeric',month:'short'}):'';
+const fileUrl=f=>S.photos[f.path]||'';
+function invCard(x){
+  const[sl,sc]=IST[x.status]||IST.new,o=x.orderId&&S.dv[x.orderId],u=S.ui,own=S.me&&x.createdBy===S.me.tg_id;
+  let a='';
+  if(x.status==='new'&&canApprove())a+=`<button class="btn p" data-a="invAct" data-act="send" data-id="${esc(x.id)}"${+x.amount>0?'':' disabled'}>Передати бухгалтеру</button>`;
+  if(x.status==='sent'&&canPay())a+=`<button class="btn p" data-a="invAct" data-act="paid" data-id="${esc(x.id)}">Оплачено</button>`;
+  if(x.status==='paid'&&(own||canApprove()||role()==='store'))a+=`<button class="btn p" data-a="invAct" data-act="received" data-id="${esc(x.id)}">Товар отримано</button>`;
+  if(x.status==='rejected'&&canApprove())a+=`<button class="btn" data-a="invAct" data-act="reopen" data-id="${esc(x.id)}">Повернути на погодження</button>`;
+  if(canApprove()||(own&&x.status==='new'))a+=`<button class="btn" data-a="invEdit" data-id="${esc(x.id)}">Змінити</button>`;
+  if(['new','sent'].includes(x.status)&&canApprove())a+=`<button class="btn g" data-a="ui" data-k="rj${esc(x.id)}" style="color:var(--red)">Відхилити…</button>`;
+  const files=(x.files||[]).map((f,i)=>{const url=fileUrl(f);if(!url)return'';return String(f.type).startsWith('image/')?`<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="Рахунок, сторінка ${i+1}" style="width:64px;height:64px;object-fit:cover;border-radius:8px"></a>`:`<a href="${esc(url)}" target="_blank" rel="noopener" class="st r1" style="text-decoration:none">PDF ${i+1}</a>`}).join('');
+  const dates=[`подав ${esc(x.createdByName||'')} ${fmtTs(x.createdAt)}`,x.sentAt?`передано ${fmtTs(x.sentAt)}`:'',x.paidDate?`оплачено ${fmtD(x.paidDate)}`:'',x.receivedAt?`отримано ${fmtTs(x.receivedAt)}`:''].filter(Boolean).join(' · ');
+  return`<div class="card" style="cursor:default${S.invOpen===x.id?';border-color:var(--acc)':''}" id="inv-${esc(x.id)}">
+    <div class="top"><div><b>${esc(x.supplier||'Постачальник не вказаний')}</b><div class="muted" style="font-size:14px">${esc([x.purpose,ICAT[x.category],o?'№ '+o.number:'',x.number?'рах. '+x.number:''].filter(Boolean).join(' · '))}</div></div><div style="text-align:right"><b style="font-size:18px;white-space:nowrap">${+x.amount>0?money(x.amount):'—'}</b><div><span class="st ${sc}" style="margin-top:4px">${sl}</span></div></div></div>
+    ${files?`<div class="row" style="margin-top:10px">${files}</div>`:''}
+    <div class="muted" style="font-size:12px;margin-top:8px">${dates}</div>
+    ${x.status==='rejected'&&x.rejectReason?`<div class="chk bad">Причина: ${esc(x.rejectReason)}</div>`:''}
+    ${!(+x.amount>0)&&x.status==='new'?'<div class="chk warn">Не вказана сума: натисніть «Змінити».</div>':''}
+    ${u['rj'+x.id]?`<div class="line"><label>Причина відхилення<input id="rj-${esc(x.id)}" placeholder="Наприклад: дорого, шукаємо іншого постачальника"></label><div class="row" style="margin-top:8px"><button class="btn d" data-a="invAct" data-act="reject" data-id="${esc(x.id)}">Відхилити рахунок</button><button class="btn g" data-a="ui" data-k="rj${esc(x.id)}">Ні</button></div></div>`:''}
+    ${a?`<div class="row" style="margin-top:10px">${a}</div>`:''}
+  </div>`;
+}
+function vInv(){
+  const all=Object.values(S.invoices||{}).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  if(!S.invF)S.invF=role()==='accountant'?'sent':canApprove()&&all.some(x=>x.status==='new')?'new':'all';
+  let h=canSubmit()?`<button class="btn p full" data-a="invNew" style="margin-bottom:10px">+ Рахунок на оплату</button>`:'';
+  if(canApprove()||role()==='accountant'){
+    const due=all.filter(x=>x.status==='sent'),dueSum=due.reduce((s,x)=>s+(+x.amount||0),0),nw=all.filter(x=>x.status==='new');
+    h+=role()==='accountant'?`<div class="kpi" style="margin-top:0"><div><small>Рахунків до оплати</small><strong>${due.length}</strong></div><div><small>На суму</small><strong>${money(dueSum)}</strong></div></div>`:`<div class="kpi" style="margin-top:0"><div><small>На погодженні</small><strong>${nw.length}</strong></div><div><small>До оплати</small><strong>${money(dueSum)}</strong></div></div>`;
+  }
+  h+=`<div class="chips">${Object.entries(IFILT).map(([k,[l,f]])=>`<button class="chip${S.invF===k?' on':''}" data-a="invF" data-k="${k}">${l} · ${all.filter(f).length}</button>`).join('')}</div>`;
+  const list=all.filter(IFILT[S.invF][1]);
+  h+=list.length?list.map(invCard).join(''):`<div class="empty">${all.length?'У цьому фільтрі порожньо.':canSubmit()?'<p><b>Рахунків ще немає.</b></p><p>Надішліть боту PDF або фото рахунку з підписом «сума постачальник», або натисніть «+ Рахунок на оплату».</p>':'Рахунків до оплати немає.'}</div>`;
+  if(canApprove())h+=vExpenses(all);
+  return h;
+}
+function vExpenses(all){
+  const m=S.expM||today().slice(0,7),[y,mo]=m.split('-').map(Number);
+  const paid=all.filter(x=>['paid','received'].includes(x.status)&&String(x.paidDate||'').slice(0,7)===m);
+  const tot=paid.reduce((s,x)=>s+(+x.amount||0),0);
+  const by={};paid.forEach(x=>{by[x.category]=(by[x.category]||0)+(+x.amount||0)});
+  const lb=new Date(y,mo-1,1).toLocaleDateString('uk-UA',{month:'long'})+' '+y;
+  return`<div class="sec" style="margin-top:16px"><div class="row" style="justify-content:space-between"><button class="x" data-a="expM" data-k="-1" aria-label="Попередній місяць">‹</button><h3>Витрати · ${esc(lb[0].toUpperCase()+lb.slice(1))}</h3><button class="x" data-a="expM" data-k="1" aria-label="Наступний місяць">›</button></div>
+  <div style="font-size:26px;font-weight:600;margin:8px 0">${money(tot)}</div>
+  ${Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div style="margin:8px 0"><div class="meta" style="color:var(--ink)"><span>${esc(ICAT[k]||k)}</span><b>${money(v)}</b></div><div class="bar" style="margin:4px 0 0"><i style="width:${tot?Math.round(v/tot*100):0}%"></i></div></div>`).join('')||'<p class="muted" style="margin:0">Оплачених рахунків за місяць немає.</p>'}
+  ${paid.length?`<details class="line"><summary>Оплачені рахунки · ${paid.length}</summary>${paid.sort((a,b)=>a.paidDate<b.paidDate?1:-1).map(x=>`<div class="ref"><div><div>${esc(x.supplier||'—')}</div><div class="muted" style="font-size:13px">${fmtD(x.paidDate)} · ${esc(ICAT[x.category]||'')}</div></div><b>${money(x.amount)}</b></div>`).join('')}</details>`:''}
+  <p class="muted" style="font-size:12px;margin:10px 0 0">Витрата враховується за датою оплати. Залишок коштів з’явиться, коли додамо надходження від клієнтів.</p></div>`;
+}
+function invNew(){return{id:uid(),supplier:'',amount:'',purpose:'',category:'materials',orderId:'',number:'',files:[]}}
+function vInvEdit(){
+  const d=S.idraft,sup=[...new Set(Object.values(S.invoices||{}).map(x=>x.supplier).filter(Boolean))].sort();
+  const orders=Object.values(S.dv).filter(o=>!['cancelled','closed'].includes(o.status));
+  return`<button class="btn g" data-a="invBack" style="padding-left:0">← Назад</button>
+  <div class="sec stack"><h3>${S.invoices&&S.invoices[d.id]?'Рахунок':'Новий рахунок на оплату'}</h3>
+   <div><label for="if">Файли рахунку (PDF або фото)</label><div class="row" style="margin-top:6px">${d.files.map((f,i)=>{const u=fileUrl(f);return`<span class="row" style="gap:4px">${String(f.type).startsWith('image/')&&u?`<img src="${esc(u)}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:8px">`:'<span class="st r1">PDF</span>'}<button class="x" data-a="invFileDel" data-n="${i}" aria-label="Прибрати файл">×</button></span>`}).join('')}
+   <label class="btn" style="border:1.5px dashed var(--line);background:none">${S.iBusy?'Завантажую…':'+ Фото або PDF'}<input id="if" type="file" accept="image/*,application/pdf" multiple style="display:none"${S.iBusy?' disabled':''}></label></div></div>
+   <label>Постачальник<input data-v="supplier" list="sups" value="${esc(d.supplier)}" placeholder="Наприклад: Черкіс"><datalist id="sups">${sup.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>
+   <div class="grid2"><label>Сума, ₴<input data-v="amount" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(d.amount??'')}" style="font-size:20px;font-weight:600"></label><label>№ рахунку<input data-v="number" value="${esc(d.number)}" placeholder="Необов’язково"></label></div>
+   <label>Категорія<select data-v="category">${Object.entries(ICAT).map(([k,l])=>opt(k,l,d.category)).join('')}</select></label>
+   <label>Для замовлення<select data-v="orderId">${opt('','Загальні витрати',d.orderId)}${orders.map(o=>opt(o.id,'№ '+o.number+' · '+cname(o.clientId),d.orderId)).join('')}</select></label>
+   <label>Що купуємо<input data-v="purpose" value="${esc(d.purpose)}" placeholder="Наприклад: коробки 760, 200 шт"></label>
+   <div id="msg"></div>
+   <button class="btn p full" data-a="invSave" style="min-height:52px">${S.invoices&&S.invoices[d.id]?'Зберегти':'Надіслати на погодження'}</button>
+  </div>`;
+}
+async function invUpload(files){
+  const ok=['image/jpeg','image/png','image/webp','application/pdf'];
+  S.iBusy=true;render();
+  try{for(const f of files){let b=await shrink(f);const type=ok.includes(b.type)?b.type:'image/jpeg';
+    const b64=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(',')[1]);fr.onerror=rej;fr.readAsDataURL(b)});
+    const r=await api('upload',{b64,type,kind:'inv'});S.photos[r.path]=r.url;S.idraft.files.push({path:r.path,type:r.type})}}
+  catch(er){toast(errText(er))}
+  S.iBusy=false;render();
+}
+async function invSave(){
+  const d=S.idraft,m=$('#msg'),fail=t=>{m.innerHTML=`<div class="chk bad">${t}</div>`};
+  if(!String(d.supplier).trim())return fail('Вкажіть постачальника.');
+  if(!(+d.amount>0))return fail('Вкажіть суму.');
+  if(S.iBusy)return fail('Зачекайте, файл ще завантажується.');
+  try{const r=await api('invSave',{doc:d});S.invoices={...S.invoices,[r.doc.id]:r.doc};S.idraft=null;S.view='inv';S.invF=r.doc.status==='new'&&canApprove()?'new':S.invF;toast(r.doc.status==='new'?'Рахунок надіслано на погодження':'Збережено');render();window.scrollTo(0,0)}
+  catch(er){fail(esc(er.detail||errText(er)))}
+}
+async function invAct(id,act){
+  const reason=act==='reject'?($('#rj-'+id)?.value||'').trim():'';
+  try{const r=await api('invAct',{id,act,reason,date:today()});S.invoices={...S.invoices,[id]:r.doc};S.ui={};
+    toast({send:'Передано бухгалтеру',paid:'Позначено як оплачене',received:'Товар отримано',reject:'Рахунок відхилено',reopen:'Повернуто на погодження'}[act]||'Готово');render()}
+  catch(er){toast(er.detail||errText(er));try{await loadAll()}catch(e){}render()}
+}
+
 /* ---------- calendar ---------- */
 function vCal(){
   const m=S.month||today().slice(0,7),[y,mo]=m.split('-').map(Number);
@@ -480,13 +578,13 @@ function vCal(){
 /* ---------- references ---------- */
 const REF={clients:{t:'Клієнти',f:[['name','Назва'],['contact','Контактна особа'],['phone','Телефон'],['note','Примітка']],used:id=>Object.values(S.orders).some(o=>o.clientId===id)},
  products:{t:'Вироби',f:[['name','Назва'],['unit','Одиниця'],['price','Базова ціна, ₴']],used:id=>Object.values(S.orders).some(o=>(o.items||[]).some(i=>i.productId===id))}};
-const ROLE={owner:'Власник',manager:'Менеджер',store:'Склад',worker:'Робітник',pending:'Очікує доступу',blocked:'Заблоковано'};
+const ROLE={owner:'Власник',manager:'Менеджер',store:'Склад',worker:'Робітник',accountant:'Бухгалтер',pending:'Очікує доступу',blocked:'Заблоковано'};
 function vStaff(){
   if(!S.me||S.me.role!=='owner')return'';
   if(!S.staff){S.staff=[];api('staff').then(r=>{S.staff=r.staff||[];refresh()}).catch(e=>{S.staff=null;toast(errText(e))});return'<div class="sec"><h3>Працівники</h3><p class="muted">Завантаження…</p></div>'}
   return`<div class="sec"><h3>Працівники · ${S.staff.length}</h3><p class="muted" style="font-size:13px;margin:0 0 6px">Щоб додати людину, хай вона напише боту /start. Вам прийде запит із кнопками ролей. Тут роль можна змінити будь-коли.</p>
   ${S.staff.map(p=>`<div class="ref"><div><div>${esc(p.name)}</div><div class="muted" style="font-size:13px">${p.username?'@'+esc(p.username):'ID '+esc(p.tg_id)}</div></div>${p.tg_id===S.me.tg_id?'<span class="st s1">Власник (ви)</span>':`<select data-staff="${esc(p.tg_id)}" style="width:150px">${Object.entries(ROLE).map(([k,l])=>opt(k,l,p.role)).join('')}</select>`}</div>`).join('')}
-  <p class="muted" style="font-size:13px;margin:10px 0 0">Склад бачить замовлення і графіки без цін, записує виготовлення і відвантаження. Робітник лише записує виготовлене. Менеджер бачить і змінює все, крім списку працівників.</p></div>`;
+  <p class="muted" style="font-size:13px;margin:10px 0 0">Склад бачить замовлення і графіки без цін, записує виготовлення і відвантаження. Робітник лише записує виготовлене. Бухгалтер бачить лише рахунки до оплати і відмічає оплату. Менеджер бачить і змінює все, крім списку працівників.</p></div>`;
 }
 function vRefs(){
   return vStaff()+Object.entries(REF).map(([col,r])=>{
@@ -505,6 +603,14 @@ M.addEventListener('click',async e=>{
   const a=e.target.closest('[data-a]');if(!a)return;const k=a.dataset;const d=S.draft;
   try{switch(k.a){
     case'retry':start();break;
+    case'invNew':S.idraft=invNew();S.view='invEdit';render();window.scrollTo(0,0);break;
+    case'invEdit':S.idraft=JSON.parse(JSON.stringify(S.invoices[k.id]));S.view='invEdit';render();window.scrollTo(0,0);break;
+    case'invBack':S.idraft=null;S.view='inv';render();break;
+    case'invSave':invSave();break;
+    case'invF':S.invF=k.k;render();break;
+    case'invAct':a.disabled=true;await invAct(k.id,k.act);break;
+    case'invFileDel':S.idraft.files.splice(+k.n,1);render();break;
+    case'expM':{const m=S.expM||today().slice(0,7),[y,mo]=m.split('-').map(Number);S.expM=ds(new Date(y,mo-1+(+k.k),1)).slice(0,7);render();break}
     case'new':S.draft=newOrder();S.orig='[]';S.view='edit';render();window.scrollTo(0,0);break;
     case'flt':S.filter=k.k;render();break;
     case'open':S.id=k.id;S.view='order';S.ui={};render();window.scrollTo(0,0);break;
@@ -550,6 +656,8 @@ function onField(e){
   if(el.id==='q'){const q=v.trim().toLowerCase();document.querySelectorAll('.card').forEach(c=>{c.style.display=c.dataset.s.includes(q)?'':'none'});return}
   if(el.dataset.rf!==undefined&&S.refEdit){S.refEdit.obj[el.dataset.rf]=v;return}
   if(el.dataset.staff!==undefined){if(e.type==='change'){const id=+el.dataset.staff;api('setRole',{tg_id:id,role:v}).then(()=>{const p=S.staff.find(x=>x.tg_id===id);if(p)p.role=v;toast('Роль змінено')}).catch(er=>{toast(errText(er));render()})}return}
+  if(el.id==='if'){if(e.type==='change'&&el.files.length)invUpload([...el.files]);return}
+  if(el.dataset.v!==undefined&&S.idraft){S.idraft[el.dataset.v]=v;return}
   if(el.id==='ph'){if(e.type==='change')recPhoto(el.files[0]);return}
   if(el.dataset.c!==undefined&&S.rec){S.rec[el.dataset.c]=v;if(el.dataset.c==='qty')S.rec.over=false;if(e.type==='change'&&el.dataset.re){S.rec.msg='';render()}return}
   if(!d)return;
@@ -579,7 +687,7 @@ async function start(){
     S.me=await api('me');S.money=['owner','manager'].includes(S.me.role);
     if(['pending','blocked'].includes(S.me.role)){S.auth=S.me.role;return render()}
     $('#sync').textContent=S.me.name+' · '+(ROLE[S.me.role]||'');
-    await loadAll();S.auth='ok';if(!tabs().includes(S.view))S.view=tabs()[0];if(S.view==='rec'&&!S.rec)recInit();render();
+    await loadAll();S.auth='ok';{const h=location.hash.match(/inv=([\w-]+)/);if(h&&tabs().includes('inv')){S.view='inv';S.invF='all';S.invOpen=h[1]}}if(!tabs().includes(S.view))S.view=tabs()[0];if(S.view==='rec'&&!S.rec)recInit();render();
   }catch(er){
     if(er.code==='unauthorized'){try{localStorage.removeItem('oblik_session')}catch(e){}S.auth=TG&&TG.initData?'error':'nologin'}
     else if(er.code==='no_access')S.auth=er.role==='blocked'?'blocked':'pending';

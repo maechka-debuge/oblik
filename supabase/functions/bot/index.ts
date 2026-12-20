@@ -1,16 +1,14 @@
 // Telegram-бот: реєстрація працівників, кнопка застосунку, вхід у веб-версію, відвантаження на сьогодні.
-import { sb, tg, token, fullName, ROLES, WEB_URL } from "../_shared/common.ts";
+import { sb, tg, token, fullName, ROLES, WEB_URL, BOT_TOKEN } from "../_shared/common.ts";
+import { act, notifyNew, parseCaption, load as loadInv, summary, SUBMIT, ST, kyivToday } from "../_shared/invoices.ts";
 
 const SECRET = Deno.env.get("WEBHOOK_SECRET") ?? "";
-const ACTIVE = ["owner", "manager", "store", "worker"];
+const ACTIVE = ["owner", "manager", "store", "worker", "accountant"];
 const appBtn = { inline_keyboard: [[{ text: "Відкрити облік", web_app: { url: WEB_URL } }]] };
 const send = (chat_id: number, text: string, extra: Record<string, unknown> = {}) =>
   tg("sendMessage", { chat_id, text, parse_mode: "HTML", ...extra });
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!));
 
-function kyivToday() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kyiv" }).format(new Date());
-}
 
 async function today(): Promise<string> {
   const [{ data: orders }, { data: ships }, { data: clients }] = await Promise.all([
@@ -40,6 +38,88 @@ async function owners(): Promise<number[]> {
   return (data ?? []).map((r) => r.tg_id);
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const ASK = "Напишіть суму і постачальника одним повідомленням, наприклад:\n<code>12500 Черкіс, коробки 760</code>";
+
+function splitText(t: string) {
+  const m = t.match(/^(.+?)\s*[,;—–]\s*(.+)$/);
+  if (m) return { supplier: m[1], purpose: m[2] };
+  const [first, ...rest] = t.split(" ");
+  return { supplier: first ?? "", purpose: rest.join(" ") };
+}
+
+async function storeFile(fileId: string, type: string): Promise<string> {
+  try {
+    const f = await tg("getFile", { file_id: fileId });
+    if (!f.ok) return "";
+    const r = await fetch(`https://api.telegram.org/file/bot${BOT_TOKEN}/${f.result.file_path}`);
+    if (!r.ok) return "";
+    const ext = type === "application/pdf" ? "pdf" : type === "image/png" ? "png" : "jpg";
+    const path = `inv/${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${ext}`;
+    const { error } = await sb.storage.from("docs").upload(path, new Uint8Array(await r.arrayBuffer()), { contentType: type });
+    return error ? "" : path;
+  } catch {
+    return "";
+  }
+}
+
+async function onInvoiceFile(m: any, me: any) {
+  const chat = m.chat.id;
+  let fileId = "", type = "", kind = "";
+  if (m.photo?.length) { fileId = m.photo.at(-1).file_id; type = "image/jpeg"; kind = "photo"; }
+  else if (m.document) {
+    type = m.document.mime_type ?? "";
+    if (!(type === "application/pdf" || type.startsWith("image/"))) { await send(chat, "Надішліть рахунок як PDF або фото."); return; }
+    fileId = m.document.file_id; kind = "document";
+  }
+  const path = await storeFile(fileId, type);
+  const file = { tgFileId: fileId, type, kind, path };
+  const cap = m.caption ? parseCaption(m.caption) : null;
+  const patch: Record<string, unknown> = {};
+  if (cap) Object.assign(patch, { amount: cap.amount, ...splitText(cap.text) });
+  const id = m.media_group_id ? `mg${m.chat.id}-${m.media_group_id}` : crypto.randomUUID();
+  const base = { id, supplier: "", amount: null, purpose: "", category: "materials", orderId: "", number: "", status: "new",
+    createdBy: me.tg_id, createdByName: me.name, createdAt: Date.now(), hist: [{ at: Date.now(), by: me.tg_id, name: me.name, a: "create" }] };
+  const { data: created, error } = await sb.rpc("append_invoice_file", { p_id: id, p_base: base, p_patch: patch, p_file: file, p_by: me.tg_id });
+  if (error) { console.error(error); await send(chat, "Не вдалося зберегти рахунок. Спробуйте ще раз."); return; }
+  if (m.media_group_id) await sleep(2500); // даємо дійти решті фото альбому
+  const inv = await loadInv(id);
+  if (!inv) return;
+  if (cap?.amount) {
+    await sb.from("bot_state").delete().eq("tg_id", me.tg_id);
+    await notifyNew(inv);
+    await send(chat, "Рахунок прийнято і передано на погодження.\n" + summary(inv));
+  } else if (created && !(Number(inv.amount) > 0)) {
+    await sb.from("bot_state").upsert({ tg_id: me.tg_id, invoice_id: id, updated_at: new Date().toISOString() });
+    await send(chat, "Рахунок прийнято. " + ASK);
+  }
+}
+
+async function onInvoiceText(m: any, me: any, invId: string): Promise<boolean> {
+  const inv = await loadInv(invId);
+  if (!inv || inv.status !== "new") { await sb.from("bot_state").delete().eq("tg_id", me.tg_id); return false; }
+  const cap = parseCaption(m.text);
+  if (!cap.amount) { await send(m.chat.id, "Не бачу суми. " + ASK); return true; }
+  const before = structuredClone(inv);
+  Object.assign(inv, { amount: cap.amount, ...(cap.text ? splitText(cap.text) : {}) });
+  await sb.from("invoices").update({ data: inv, updated_at: new Date().toISOString(), updated_by: me.tg_id }).eq("id", inv.id);
+  await sb.from("audit").insert({ tg_id: me.tg_id, tbl: "invoices", row_id: inv.id, action: "update", before, after: inv });
+  await sb.from("bot_state").delete().eq("tg_id", me.tg_id);
+  await notifyNew(inv);
+  await send(m.chat.id, "Дякую, рахунок передано на погодження.\n" + summary(inv));
+  return true;
+}
+
+async function payList(): Promise<string> {
+  const { data } = await sb.from("invoices").select("data");
+  const list = (data ?? []).map((r) => r.data).filter((x) => x.status === "sent");
+  if (!list.length) return "Рахунків до оплати немає.";
+  const sum = list.reduce((a, x) => a + (Number(x.amount) || 0), 0);
+  return `<b>До оплати: ${list.length}, разом ${sum.toLocaleString("uk-UA").replace(/\u00a0/g, " ")} ₴</b>\n` +
+    list.map((x) => `• ${esc(x.supplier || "—")} · ${Number(x.amount).toLocaleString("uk-UA").replace(/\u00a0/g, " ")} ₴`).join("\n") +
+    "\n\nКожен рахунок вище в чаті має кнопку «Оплачено».";
+}
+
 async function onMessage(m: any) {
   const u = m.from, chat = m.chat.id, text: string = m.text ?? "";
   if (m.chat.type !== "private") return;
@@ -58,7 +138,8 @@ async function onMessage(m: any) {
       await send(o, `Новий запит на доступ: <b>${esc(me.name)}</b>${me.username ? " @" + esc(me.username) : ""}.\nЯку роль дати?`, {
         reply_markup: { inline_keyboard: [
           [{ text: "Склад", callback_data: `role:${u.id}:store` }, { text: "Робітник", callback_data: `role:${u.id}:worker` }],
-          [{ text: "Менеджер", callback_data: `role:${u.id}:manager` }, { text: "Відхилити", callback_data: `role:${u.id}:blocked` }],
+          [{ text: "Менеджер", callback_data: `role:${u.id}:manager` }, { text: "Бухгалтер", callback_data: `role:${u.id}:accountant` }],
+          [{ text: "Відхилити", callback_data: `role:${u.id}:blocked` }],
         ] },
       });
     }
@@ -68,6 +149,12 @@ async function onMessage(m: any) {
     await send(chat, me.role === "pending" ? "Ваш запит ще чекає на підтвердження власника." : "Доступ закрито. Зверніться до власника.");
     return;
   }
+  if ((m.photo?.length || m.document) && SUBMIT.includes(me.role)) { await onInvoiceFile(m, me); return; }
+  if (text && !text.startsWith("/")) {
+    const { data: st } = await sb.from("bot_state").select("invoice_id").eq("tg_id", u.id).maybeSingle();
+    if (st?.invoice_id && await onInvoiceText(m, me, st.invoice_id)) return;
+  }
+  if (text.startsWith("/pay") && ["accountant", "owner", "manager"].includes(me.role)) { await send(chat, await payList()); return; }
   if (text.startsWith("/web")) {
     const code = token(16);
     await sb.from("sessions").insert({ token: code, tg_id: u.id, kind: "login", expires_at: new Date(Date.now() + 15 * 60e3).toISOString() });
@@ -76,14 +163,41 @@ async function onMessage(m: any) {
   }
   if (text.startsWith("/today")) {
     if (me.role === "worker") { await send(chat, "Відкрийте облік, щоб записати виготовлене.", { reply_markup: appBtn }); return; }
+    if (me.role === "accountant") { await send(chat, await payList()); return; }
     await send(chat, await today(), { reply_markup: appBtn });
     return;
   }
-  await send(chat, `${esc(me.name)}, ваша роль: <b>${ROLES[me.role]}</b>.\n\n/today — що відвантажити сьогодні\n/web — вхід з комп'ютера`, { reply_markup: appBtn });
+  const help = me.role === "accountant"
+    ? "Сюди приходитимуть рахунки до оплати. Після оплати натисніть під рахунком «✅ Оплачено».\n\n/pay — що зараз до оплати\n/web — вхід з комп'ютера"
+    : "/today — що відвантажити сьогодні\n/web — вхід з комп'ютера" + (SUBMIT.includes(me.role)
+      ? "\n\n<b>Рахунок на оплату:</b> надішліть сюди PDF або фото рахунку, у підписі — сума і постачальник, наприклад <code>12500 Черкіс, коробки 760</code>." : "") +
+      (["owner", "manager"].includes(me.role) ? "\n/pay — рахунки, що чекають оплати" : "");
+  await send(chat, `${esc(me.name)}, ваша роль: <b>${ROLES[me.role]}</b>.\n\n${help}`, { reply_markup: appBtn });
 }
+
+const DONE: Record<string, string> = { send: "✓ Передано бухгалтеру", rej: "✗ Відхилено", paid: "✓ Оплачено", recv: "✓ Товар отримано" };
+const ACT: Record<string, string> = { send: "send", rej: "reject", paid: "paid", recv: "received" };
 
 async function onCallback(q: any) {
   const [kind, id, role] = String(q.data ?? "").split(":");
+  if (kind === "noop") { await tg("answerCallbackQuery", { callback_query_id: q.id }); return; }
+  if (kind === "inv") {
+    const a = id, invId = String(q.data).split(":").slice(2).join(":");
+    const { data: w } = await sb.from("staff").select("tg_id,name,role").eq("tg_id", q.from.id).maybeSingle();
+    if (!w || !ACTIVE.includes(w.role)) { await tg("answerCallbackQuery", { callback_query_id: q.id, text: "Немає доступу." }); return; }
+    const r = await act(w, invId, ACT[a] ?? "", a === "paid" ? { date: kyivToday() } : {});
+    if (r.error) {
+      await tg("answerCallbackQuery", { callback_query_id: q.id, text: r.error, show_alert: true });
+      const cur = await loadInv(invId);
+      if (cur) await tg("editMessageReplyMarkup", { chat_id: q.message.chat.id, message_id: q.message.message_id,
+        reply_markup: { inline_keyboard: [[{ text: "Статус: " + (ST[cur.status] ?? cur.status), callback_data: "noop" }]] } });
+      return;
+    }
+    await tg("answerCallbackQuery", { callback_query_id: q.id, text: "Готово" });
+    await tg("editMessageReplyMarkup", { chat_id: q.message.chat.id, message_id: q.message.message_id,
+      reply_markup: { inline_keyboard: [[{ text: DONE[a] ?? "Готово", callback_data: "noop" }]] } });
+    return;
+  }
   const { data: me } = await sb.from("staff").select("role").eq("tg_id", q.from.id).maybeSingle();
   if (kind !== "role" || me?.role !== "owner" || !ROLES[role]) {
     await tg("answerCallbackQuery", { callback_query_id: q.id, text: "Лише власник може це зробити." });
