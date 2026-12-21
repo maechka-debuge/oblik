@@ -258,7 +258,7 @@ function vOrder(){
   }
   h+=vOrderMoney(o,t)+vOrderBilling(o);
   const pay=o.payment||{};
-  if(S.money)h+=`<div class="sec"><h3>Умови і деталі</h3><table class="tl">
+  if(S.fin)h+=`<div class="sec"><h3>Умови і деталі</h3><table class="tl">
   <tr><td class="muted">Дата замовлення</td><td class="n">${fmtD(o.date)}</td></tr>
   <tr><td class="muted">Бажане завершення</td><td class="n">${fmtD(o.dueDate)}</td></tr>
   <tr><td class="muted">Передоплата</td><td class="n">${pay.prepayPct?esc(pay.prepayPct)+'% · '+money(t.sum*pay.prepayPct/100):'—'}</td></tr>
@@ -731,7 +731,7 @@ function vClient(){
   let h=`${S.fin?'<button class="btn g" data-a="go" data-v="refs" style="padding-left:0">← Довідники</button>':'<button class="btn g" data-a="go" data-v="list" style="padding-left:0">← Замовлення</button>'}
   <div class="row" style="justify-content:space-between;margin-top:4px"><h2 style="font-size:26px">${esc(c.name)}</h2>${S.fin?`<span class="st ${sc}">${sl}</span>`:''}</div>
   ${c.fullName||c.kind?`<div class="muted">${esc([c.kind,c.fullName].filter(Boolean).join(' · '))}</div>`:''}`;
-  if(S.money){
+  if(S.fin){
     const tot=orders.filter(o=>o.status!=='cancelled'),sum=tot.reduce((s,o)=>s+totals(o).sum,0);
     const debt=role()==='owner'?tot.reduce((s,o)=>s+Math.max(0,orderPay(o).debt),0):null;
     h+=`<div class="kpi"><div><small>Замовлень</small><strong>${tot.length}</strong></div><div><small>На суму</small><strong>${money(sum)}</strong></div>${debt!==null?`<div><small>Борг</small><strong style="${debt>0?'color:var(--red)':''}">${money(debt)}</strong></div>`:''}${c.payment.prepayPct!==''||c.payment.deferDays!==''?`<div><small>Умови</small><strong style="font-size:15px">${c.payment.prepayPct!==''?esc(c.payment.prepayPct)+'% передопл.':''}${c.payment.deferDays!==''?' · '+esc(c.payment.deferDays)+' дн.':''}</strong></div>`:''}</div>`;
@@ -743,9 +743,9 @@ function vClient(){
     <div class="row" style="gap:12px;margin-top:6px;font-size:15px">${[p.phone,p.phone2].filter(Boolean).map(ph=>`<a href="${esc(telHref(ph))}" style="color:var(--acc)">${esc(ph)}</a>`).join('')}${p.email?`<a href="mailto:${esc(p.email)}" style="color:var(--acc)">${esc(p.email)}</a>`:''}${p.messenger?`<span>${esc(p.messenger)}</span>`:''}</div>
     ${p.note?`<div class="muted" style="font-size:13px;margin-top:4px">${esc(p.note)}</div>`:''}</div>`).join(''):'<p class="muted" style="margin:0">Контактів ще немає.</p>'}</div>`;
   if(c.addresses.length)h+=`<div class="sec"><h3>Адреси доставки</h3>${c.addresses.map(a=>`<div style="padding:8px 0;border-top:1px solid var(--line)"><b>${esc(a.label||'Адреса')}</b><div style="font-size:14px">${esc(a.address||'')}</div>${a.np?`<div class="muted" style="font-size:13px">Нова пошта: ${esc(a.np)}</div>`:''}</div>`).join('')}</div>`;
-  if(S.money&&(c.code||c.legalAddress||c.iban||c.site||c.source||c.note))h+=`<div class="sec"><h3>Реквізити і примітки</h3><table class="tl">${[['ЄДРПОУ / ІПН',c.code],['Платник ПДВ',c.vat?'так':''],['Юридична адреса',c.legalAddress],['IBAN',c.iban],['Сайт',c.site],['Джерело',c.source]].filter(r=>r[1]).map(([l,v])=>`<tr><td class="muted">${l}</td><td class="n" style="white-space:normal">${esc(v)}</td></tr>`).join('')}</table>${c.note?`<p style="white-space:pre-wrap;margin:10px 0 0;font-size:14px">${esc(c.note)}</p>`:''}</div>`;
+  if(S.fin&&(c.code||c.legalAddress||c.iban||c.site||c.source||c.note))h+=`<div class="sec"><h3>Реквізити і примітки</h3><table class="tl">${[['ЄДРПОУ / ІПН',c.code],['Платник ПДВ',c.vat?'так':''],['Юридична адреса',c.legalAddress],['IBAN',c.iban],['Сайт',c.site],['Джерело',c.source]].filter(r=>r[1]).map(([l,v])=>`<tr><td class="muted">${l}</td><td class="n" style="white-space:normal">${esc(v)}</td></tr>`).join('')}</table>${c.note?`<p style="white-space:pre-wrap;margin:10px 0 0;font-size:14px">${esc(c.note)}</p>`:''}</div>`;
   if(orders.length&&tabs().includes('list'))h+=`<div class="sec"><h3>Замовлення</h3>${orders.slice(0,20).map(o=>{const[l,cl]=ST[o.status]||ST.draft;return`<div class="ev" data-a="open" data-id="${esc(o.id)}"><div><b>№ ${esc(o.number)}</b> · ${fmtD(o.date)}<div class="muted" style="font-size:13px">${num(totals(o).qty)} шт${S.fin?' · '+money(totals(o).sum):''}</div></div><span class="st ${cl}">${l}</span></div>`}).join('')}</div>`;
-  if(S.money)h+=`<div class="row"><button class="btn p" data-a="cEdit" data-id="${esc(c.id)}">Змінити картку</button></div>`;
+  if(S.fin)h+=`<div class="row"><button class="btn p" data-a="cEdit" data-id="${esc(c.id)}">Змінити картку</button></div>`;
   return h;
 }
 function vClientEdit(){
