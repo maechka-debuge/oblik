@@ -1,0 +1,33 @@
+name: Maintenance
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "count | delete-invoices"
+        required: true
+        default: count
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - name: Run
+        run: |
+          R=$(printf '%s' "$REF" | tr -d ' \r\n\t' | sed -E 's#^https?://##; s#^(supabase\.com/dashboard/project/)##; s#[./].*$##')
+          q() { python3 -c 'import json,sys; print(json.dumps({"query": sys.argv[1]}))' "$1" | curl -s -X POST "https://api.supabase.com/v1/projects/$R/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "content-type: application/json" --data-binary @-; echo; }
+          # Лише кількості: у журнали публічного репозиторію не потрапляють жодні дані.
+          COUNT="select (select count(*) from invoices) as invoices, (select count(*) from receipts) as receipts_all, (select count(*) from receipts r where r.data->>'invoiceId' in (select id from invoices)) as receipts_linked"
+          if [ "${{ inputs.task }}" = "delete-invoices" ]; then
+            echo "До:"; q "$COUNT"
+            q "insert into audit (tbl, row_id, action, before, after) select 'invoices', id, 'delete-test', data, null from invoices; delete from bot_state; delete from invoices;" > /dev/null
+            echo "Після:"; q "$COUNT"
+          else
+            q "$COUNT"
+          fi
