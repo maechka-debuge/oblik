@@ -182,18 +182,18 @@ async function loadAll(){
   ['clients','products','orders','production','shipments','invoices','receipts','money','billing','settings'].forEach(c=>{S[c]=Object.fromEntries((r[c]||[]).map(x=>[x.id,x]))});
   S.photos={...S.photos,...(r.photos||{})};Object.keys(S.ready).forEach(k=>S.ready[k]=true);S.err='';
 }
-function refresh(){if(S.view==='edit'||S.view==='invEdit'||S.refEdit||S.mdraft||S.bdraft||S.msd)return;if(S.view==='rec'&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#main input,#main select'))return;render()}
+function refresh(){if(S.view==='edit'||S.view==='invEdit'||S.view==='clientEdit'||S.refEdit||S.mdraft||S.bdraft||S.msd)return;if(S.view==='rec'&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#main input,#main select'))return;render()}
 
 function banner(){
   if(S.err)return`<div class="banner bad">${esc(S.err)}</div>`;
   return'';
 }
-function top(){return S.view==='order'||S.view==='edit'?'list':S.view==='invEdit'?'inv':['cal','refs'].includes(S.view)?'home':S.view}
+function top(){return S.view==='order'||S.view==='edit'?'list':S.view==='invEdit'?'inv':['cal','refs','client','clientEdit'].includes(S.view)?'home':S.view}
 
 const NAV={home:['Головна','<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/>'],list:['Замовлення','<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'],rec:['Записати','<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'],cal:['Календар','<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'],refs:['Довідники','<path d="M4 5h16v14H4z"/><path d="M4 9h16M9 9v10"/>'],money:['Гроші','<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/>'],inv:['Рахунки','<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>']};
 const tabs=()=>({owner:['home','list','rec','inv','money'],manager:['home','list','rec','inv'],store:['home','list','rec','inv'],worker:['rec'],accountant:['inv']})[S.me&&S.me.role]||[];
 // Календар і довідники відкриваються з головної, щоб не перевантажувати нижнє меню.
-const extraViews=()=>({owner:['cal','refs'],manager:['cal','refs'],store:['cal']})[S.me&&S.me.role]||[];
+const extraViews=()=>({owner:['cal','refs','client','clientEdit'],manager:['cal','refs','client','clientEdit'],store:['cal','client']})[S.me&&S.me.role]||[];
 function gate(){
   const m={checking:'<p class="muted">Завантаження…</p>',
     nologin:'<div class="empty"><p><b>Відкрийте облік через Telegram-бота.</b></p><p>Щоб увійти з комп’ютера, напишіть боту команду /web і перейдіть за посиланням, яке він надішле.</p></div>',
@@ -209,10 +209,10 @@ function render(){
   nav.innerHTML=T.map(v=>`<button data-v="${v}" class="${v===top()?'on':''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">${NAV[v][1]}</svg>${NAV[v][0]}</button>`).join('');
   if(S.auth!=='ok'){$('#ttl').textContent='Облік';$('#main').innerHTML=gate();return}
 
-  $('#ttl').textContent={home:'Головна',list:'Замовлення',order:'Замовлення',edit:S.draft&&S.orders[S.draft.id]?'Редагування':'Нове замовлення',rec:'Записати',money:'Гроші',inv:'Рахунки',invEdit:'Рахунок',cal:'Календар',refs:'Довідники'}[S.view];
+  $('#ttl').textContent={home:'Головна',client:'Клієнт',clientEdit:'Картка клієнта',list:'Замовлення',order:'Замовлення',edit:S.draft&&S.orders[S.draft.id]?'Редагування':'Нове замовлення',rec:'Записати',money:'Гроші',inv:'Рахунки',invEdit:'Рахунок',cal:'Календар',refs:'Довідники'}[S.view];
   S.dv=Object.fromEntries(Object.values(S.orders).map(o=>[o.id,derive(o)]));
   const loading=!Object.values(S.ready).every(Boolean);
-  $('#main').innerHTML=banner()+(loading&&S.view!=='edit'?'<p class="muted">Завантаження…</p>':({home:vHome,list:vList,order:vOrder,edit:vEdit,rec:vRec,money:vMoney,inv:vInv,invEdit:vInvEdit,cal:vCal,refs:vRefs})[S.view]());
+  $('#main').innerHTML=banner()+(loading&&S.view!=='edit'?'<p class="muted">Завантаження…</p>':({home:vHome,client:vClient,clientEdit:vClientEdit,list:vList,order:vOrder,edit:vEdit,rec:vRec,money:vMoney,inv:vInv,invEdit:vInvEdit,cal:vCal,refs:vRefs})[S.view]());
 }
 
 /* ---------- list ---------- */
@@ -696,6 +696,87 @@ function vHome(){
   return h;
 }
 
+/* ---------- client card ---------- */
+const CROLE={boss:'Керівник',buy:'Закупівлі',acc:'Бухгалтерія',recv:'Склад, приймання',log:'Логістика',qa:'Якість, технолог',other:'Інше'};
+const CSTAT={active:['Активний','s4'],lead:['Потенційний','s1'],inactive:['Неактивний','s0']};
+const CKIND=['ТОВ','ФОП','ПП','АТ','Інше'];
+function clientNorm(c){
+  const x=JSON.parse(JSON.stringify(c||{}));
+  x.contacts=Array.isArray(x.contacts)?x.contacts:[];x.addresses=Array.isArray(x.addresses)?x.addresses:[];
+  if(!x.contacts.length&&(x.contact||x.phone))x.contacts.push({id:uid(),name:x.contact||'',roles:['buy'],phone:x.phone||'',main:true});
+  delete x.contact;delete x.phone;
+  x.payment=x.payment||{prepayPct:'',deferDays:''};x.status=x.status||'active';
+  return x;
+}
+const telHref=p=>'tel:'+String(p||'').replace(/[^\d+]/g,'');
+function vClientList(){
+  const list=Object.values(S.clients).sort((a,b)=>a.name.localeCompare(b.name,'uk'));
+  return`<div class="sec"><div class="row" style="justify-content:space-between"><h3>Клієнти · ${list.length}</h3>${S.money?'<button class="btn g" data-a="cNew">+ Клієнт</button>':''}</div>
+  ${list.length?list.map(c0=>{const c=clientNorm(c0),m=c.contacts.find(x=>x.main)||c.contacts[0],[sl,sc]=CSTAT[c.status]||CSTAT.active;
+    return`<div class="ref" data-a="cOpen" data-id="${esc(c.id)}" style="cursor:pointer"><div><div>${esc(c.name)}</div><div class="muted" style="font-size:13px">${esc([m&&m.name,m&&m.phone].filter(Boolean).join(' · ')||'контактів немає')}</div></div>${S.money?`<span class="st ${sc}">${sl}</span>`:''}</div>`}).join(''):'<p class="muted" style="margin:8px 0 0">Клієнтів ще немає.</p>'}</div>`;
+}
+function vClient(){
+  const c0=S.clients[S.cid];if(!c0)return`<div class="empty">Клієнта не знайдено. <button class="btn g" data-a="go" data-v="refs">До довідників</button></div>`;
+  const c=clientNorm(c0),[sl,sc]=CSTAT[c.status]||CSTAT.active;
+  const orders=Object.values(S.dv).filter(o=>o.clientId===c.id).sort((a,b)=>(b.date||'')<(a.date||'')?-1:1);
+  let h=`<button class="btn g" data-a="go" data-v="refs" style="padding-left:0">← Довідники</button>
+  <div class="row" style="justify-content:space-between;margin-top:4px"><h2 style="font-size:26px">${esc(c.name)}</h2>${S.money?`<span class="st ${sc}">${sl}</span>`:''}</div>
+  ${c.fullName||c.kind?`<div class="muted">${esc([c.kind,c.fullName].filter(Boolean).join(' · '))}</div>`:''}`;
+  if(S.money){
+    const tot=orders.filter(o=>o.status!=='cancelled'),sum=tot.reduce((s,o)=>s+totals(o).sum,0);
+    const debt=role()==='owner'?tot.reduce((s,o)=>s+Math.max(0,orderPay(o).debt),0):null;
+    h+=`<div class="kpi"><div><small>Замовлень</small><strong>${tot.length}</strong></div><div><small>На суму</small><strong>${money(sum)}</strong></div>${debt!==null?`<div><small>Борг</small><strong style="${debt>0?'color:var(--red)':''}">${money(debt)}</strong></div>`:''}${c.payment.prepayPct!==''||c.payment.deferDays!==''?`<div><small>Умови</small><strong style="font-size:15px">${c.payment.prepayPct!==''?esc(c.payment.prepayPct)+'% передопл.':''}${c.payment.deferDays!==''?' · '+esc(c.payment.deferDays)+' дн.':''}</strong></div>`:''}</div>`;
+  }
+  h+=`<div class="sec"><h3>Контактні особи · ${c.contacts.length}</h3>${c.contacts.length?c.contacts.map(p=>`<div style="padding:10px 0;border-top:1px solid var(--line)">
+    <div class="row" style="justify-content:space-between"><b>${esc(p.name||'Без імені')}${p.main?' <span class="st s1">основний</span>':''}</b></div>
+    ${p.position?`<div class="muted" style="font-size:13px">${esc(p.position)}</div>`:''}
+    ${(p.roles||[]).length?`<div class="row" style="gap:4px;margin-top:4px">${p.roles.map(r=>`<span class="st s0">${esc(CROLE[r]||r)}</span>`).join('')}</div>`:''}
+    <div class="row" style="gap:12px;margin-top:6px;font-size:15px">${[p.phone,p.phone2].filter(Boolean).map(ph=>`<a href="${esc(telHref(ph))}" style="color:var(--acc)">${esc(ph)}</a>`).join('')}${p.email?`<a href="mailto:${esc(p.email)}" style="color:var(--acc)">${esc(p.email)}</a>`:''}${p.messenger?`<span>${esc(p.messenger)}</span>`:''}</div>
+    ${p.note?`<div class="muted" style="font-size:13px;margin-top:4px">${esc(p.note)}</div>`:''}</div>`).join(''):'<p class="muted" style="margin:0">Контактів ще немає.</p>'}</div>`;
+  if(c.addresses.length)h+=`<div class="sec"><h3>Адреси доставки</h3>${c.addresses.map(a=>`<div style="padding:8px 0;border-top:1px solid var(--line)"><b>${esc(a.label||'Адреса')}</b><div style="font-size:14px">${esc(a.address||'')}</div>${a.np?`<div class="muted" style="font-size:13px">Нова пошта: ${esc(a.np)}</div>`:''}</div>`).join('')}</div>`;
+  if(S.money&&(c.code||c.legalAddress||c.iban||c.site||c.source||c.note))h+=`<div class="sec"><h3>Реквізити і примітки</h3><table class="tl">${[['ЄДРПОУ / ІПН',c.code],['Платник ПДВ',c.vat?'так':''],['Юридична адреса',c.legalAddress],['IBAN',c.iban],['Сайт',c.site],['Джерело',c.source]].filter(r=>r[1]).map(([l,v])=>`<tr><td class="muted">${l}</td><td class="n" style="white-space:normal">${esc(v)}</td></tr>`).join('')}</table>${c.note?`<p style="white-space:pre-wrap;margin:10px 0 0;font-size:14px">${esc(c.note)}</p>`:''}</div>`;
+  if(orders.length&&tabs().includes('list'))h+=`<div class="sec"><h3>Замовлення</h3>${orders.slice(0,20).map(o=>{const[l,cl]=ST[o.status]||ST.draft;return`<div class="ev" data-a="open" data-id="${esc(o.id)}"><div><b>№ ${esc(o.number)}</b> · ${fmtD(o.date)}<div class="muted" style="font-size:13px">${num(totals(o).qty)} шт${S.money?' · '+money(totals(o).sum):''}</div></div><span class="st ${cl}">${l}</span></div>`}).join('')}</div>`;
+  if(S.money)h+=`<div class="row"><button class="btn p" data-a="cEdit" data-id="${esc(c.id)}">Змінити картку</button></div>`;
+  return h;
+}
+function vClientEdit(){
+  const d=S.cdraft;
+  const cl=(p,i)=>`<div class="sec" style="padding:12px"><div class="row" style="justify-content:space-between"><b>Контакт ${i+1}</b><button class="x" data-a="cDelContact" data-n="${i}" aria-label="Видалити контакт">×</button></div><div class="stack" style="margin-top:8px">
+    <div class="grid2"><label>ПІБ<input data-cc="${i}" data-k="name" value="${esc(p.name||'')}"></label><label>Посада<input data-cc="${i}" data-k="position" value="${esc(p.position||'')}" placeholder="Необов’язково"></label></div>
+    <div><label>Ролі</label><div class="row" style="gap:6px;margin-top:4px">${Object.entries(CROLE).map(([k,l])=>`<button class="chip${(p.roles||[]).includes(k)?' on':''}" data-a="cRole" data-n="${i}" data-k="${k}">${l}</button>`).join('')}</div></div>
+    <div class="grid2"><label>Телефон<input type="tel" data-cc="${i}" data-k="phone" value="${esc(p.phone||'')}" placeholder="+380…"></label><label>Ще телефон<input type="tel" data-cc="${i}" data-k="phone2" value="${esc(p.phone2||'')}"></label></div>
+    <div class="grid2"><label>Email<input type="email" data-cc="${i}" data-k="email" value="${esc(p.email||'')}"></label><label>Telegram / Viber<input data-cc="${i}" data-k="messenger" value="${esc(p.messenger||'')}" placeholder="@нік або номер"></label></div>
+    <label>Примітка<input data-cc="${i}" data-k="note" value="${esc(p.note||'')}" placeholder="Наприклад: приймає з 9 до 16"></label>
+    <label style="display:flex;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" data-cc="${i}" data-k="main" style="width:22px;min-height:22px"${p.main?' checked':''}>Основний контакт</label></div></div>`;
+  const al=(a,i)=>`<div class="sec" style="padding:12px"><div class="row" style="justify-content:space-between"><b>Адреса ${i+1}</b><button class="x" data-a="cDelAddr" data-n="${i}" aria-label="Видалити адресу">×</button></div><div class="stack" style="margin-top:8px">
+    <label>Назва<input data-ca="${i}" data-k="label" value="${esc(a.label||'')}" placeholder="Наприклад: склад у Броварах"></label>
+    <label>Адреса<input data-ca="${i}" data-k="address" value="${esc(a.address||'')}"></label>
+    <label>Нова пошта (місто, відділення)<input data-ca="${i}" data-k="np" value="${esc(a.np||'')}" placeholder="Необов’язково"></label></div></div>`;
+  return`<button class="btn g" data-a="cCancel" style="padding-left:0">← Скасувати</button>
+  <div class="sec stack"><h3>Основне</h3>
+   <label>Назва (коротко)<input data-cf="name" value="${esc(d.name||'')}" placeholder="Наприклад: Інсомнія"></label>
+   <div class="grid2"><label>Форма<select data-cf="kind">${opt('','—',d.kind||'')}${CKIND.map(k=>opt(k,k,d.kind||'')).join('')}</select></label><label>Статус<select data-cf="status">${Object.entries(CSTAT).map(([k,[l]])=>opt(k,l,d.status)).join('')}</select></label></div>
+   <label>Повна назва<input data-cf="fullName" value="${esc(d.fullName||'')}" placeholder="ТОВ «…»"></label>
+   <label>Звідки прийшов<input data-cf="source" value="${esc(d.source||'')}" placeholder="Рекомендація, сайт, виставка…"></label></div>
+  <h3 style="margin:16px 0 8px">Контактні особи</h3>${d.contacts.map(cl).join('')}<button class="btn full" data-a="cAddContact" style="margin-bottom:12px">+ Контактна особа</button>
+  <h3 style="margin:8px 0 8px">Адреси доставки</h3>${d.addresses.map(al).join('')}<button class="btn full" data-a="cAddAddr" style="margin-bottom:12px">+ Адреса доставки</button>
+  <div class="sec stack"><h3>Реквізити</h3>
+   <div class="grid2"><label>ЄДРПОУ / ІПН<input data-cf="code" inputmode="numeric" value="${esc(d.code||'')}"></label><label style="display:flex;align-items:center;gap:8px;color:var(--ink);margin-top:20px"><input type="checkbox" data-cf="vat" style="width:22px;min-height:22px"${d.vat?' checked':''}>Платник ПДВ</label></div>
+   <label>Юридична адреса<input data-cf="legalAddress" value="${esc(d.legalAddress||'')}"></label>
+   <div class="grid2"><label>IBAN<input data-cf="iban" value="${esc(d.iban||'')}" placeholder="UA…"></label><label>Сайт<input data-cf="site" value="${esc(d.site||'')}"></label></div></div>
+  <div class="sec stack"><h3>Умови за замовчуванням</h3><div class="grid2"><label>Передоплата, %<input type="number" inputmode="numeric" min="0" max="100" data-cp="prepayPct" value="${esc(d.payment.prepayPct)}"></label><label>Відстрочка, днів<input type="number" inputmode="numeric" min="0" data-cp="deferDays" value="${esc(d.payment.deferDays)}"></label></div><p class="muted" style="font-size:12px;margin:0">Підставляються в нове замовлення цього клієнта.</p></div>
+  <div class="sec"><label>Примітка<textarea data-cf="note">${esc(d.note||'')}</textarea></label></div>
+  <div id="cmsg"></div><div class="row"><button class="btn p" data-a="cSave" style="flex:1;min-height:52px">Зберегти</button>${S.clients[d.id]&&!Object.values(S.orders).some(o=>o.clientId===d.id)?'<button class="btn g" data-a="cDel" style="color:var(--red)">Видалити клієнта</button>':''}</div>`;
+}
+async function cSave(){
+  const d=S.cdraft,m=$('#cmsg');
+  if(!String(d.name||'').trim()){m.innerHTML='<div class="chk bad">Вкажіть назву.</div>';return}
+  const doc={...d,name:d.name.trim(),contacts:d.contacts.filter(p=>Object.entries(p).some(([k,v])=>!['id','main','roles'].includes(k)&&String(v||'').trim())),addresses:d.addresses.filter(a=>String(a.address||a.np||a.label||'').trim())};
+  if(doc.contacts.length&&!doc.contacts.some(p=>p.main))doc.contacts[0].main=true;
+  try{await put('clients',doc);S.cid=doc.id;S.cdraft=null;S.view='client';toast('Картку збережено');render();window.scrollTo(0,0)}
+  catch(er){m.innerHTML=`<div class="chk bad">${esc(errText(er))}</div>`}
+}
+
 /* ---------- invoices ---------- */
 const IST={new:['На погодженні','s2'],sent:['Передано бухгалтеру','s1'],paid:['Оплачено','s4'],received:['Товар отримано','s5'],rejected:['Відхилено','s6']};
 const ICAT={kits:'Комплекти деталей (субпідряд)',materials:'Матеріали',boxes:'Покупні вироби, коробки',cutting:'Порізка, субпідряд',fittings:'Фурнітура, комплектуючі',delivery:'Доставка',other:'Інше'};
@@ -842,7 +923,7 @@ function vStaff(){
   <p class="muted" style="font-size:13px;margin:10px 0 0">Склад бачить замовлення і графіки без цін, записує виготовлення і відвантаження. Робітник лише записує виготовлене. Бухгалтер бачить лише рахунки до оплати і відмічає оплату. Менеджер працює із замовленнями і довідниками, бачить усі рахунки, але лише подає їх; погоджуєте тільки ви.</p></div>`;
 }
 function vRefs(){
-  return vStaff()+Object.entries(REF).map(([col,r])=>{
+  return vStaff()+vClientList()+Object.entries(REF).filter(([col])=>col!=='clients').map(([col,r])=>{
     const list=Object.values(S[col]).sort((a,b)=>a.name.localeCompare(b.name,'uk'));
     const ed=S.refEdit&&S.refEdit.col===col?S.refEdit.obj:null;
     return`<div class="sec"><div class="row" style="justify-content:space-between"><h3>${r.t} · ${list.length}</h3>${ed?'':`<button class="btn g" data-a="refNew" data-c="${col}">+ Додати</button>`}</div>
@@ -858,6 +939,17 @@ M.addEventListener('click',async e=>{
   const a=e.target.closest('[data-a]');if(!a)return;const k=a.dataset;const d=S.draft;
   try{switch(k.a){
     case'retry':start();break;
+    case'cOpen':S.cid=k.id;S.view='client';render();window.scrollTo(0,0);break;
+    case'cNew':S.cdraft=clientNorm({id:uid(),name:'',contacts:[{id:uid(),name:'',roles:[],main:true}],addresses:[]});S.view='clientEdit';render();window.scrollTo(0,0);break;
+    case'cEdit':S.cdraft=clientNorm(S.clients[k.id]);if(!S.cdraft.contacts.length)S.cdraft.contacts.push({id:uid(),name:'',roles:[],main:true});S.view='clientEdit';render();window.scrollTo(0,0);break;
+    case'cCancel':S.view=S.cdraft&&S.clients[S.cdraft.id]?'client':'refs';S.cdraft=null;render();break;
+    case'cAddContact':S.cdraft.contacts.push({id:uid(),name:'',roles:[]});render();break;
+    case'cDelContact':S.cdraft.contacts.splice(+k.n,1);render();break;
+    case'cAddAddr':S.cdraft.addresses.push({id:uid(),label:'',address:'',np:''});render();break;
+    case'cDelAddr':S.cdraft.addresses.splice(+k.n,1);render();break;
+    case'cRole':{const p=S.cdraft.contacts[+k.n];p.roles=(p.roles||[]).includes(k.k)?p.roles.filter(x=>x!==k.k):[...(p.roles||[]),k.k];a.classList.toggle('on');break}
+    case'cSave':a.disabled=true;await cSave();a.disabled=false;break;
+    case'cDel':await del('clients',S.cdraft.id);S.cdraft=null;S.view='refs';toast('Клієнта видалено');render();break;
     case'mNew':S.mdraft=mNew(k.k);render();break;
     case'mEdit':S.mdraft={...S.money[k.id]};render();window.scrollTo(0,0);break;
     case'mCancel':S.mdraft=null;render();break;
@@ -932,13 +1024,20 @@ function onField(e){
   if(el.dataset.m!==undefined&&S.mdraft){S.mdraft[el.dataset.m]=v;if(e.type==='change'&&el.dataset.mre)render();return}
   if(el.dataset.ms!==undefined&&S.msd){S.msd[el.dataset.ms]=v;return}
   if(el.dataset.bd!==undefined&&S.bdraft){S.bdraft[el.dataset.bd]=v;return}
+  if(S.cdraft&&(el.dataset.cf!==undefined||el.dataset.cc!==undefined||el.dataset.ca!==undefined||el.dataset.cp!==undefined)){
+    const val=el.type==='checkbox'?el.checked:v;
+    if(el.dataset.cf!==undefined)S.cdraft[el.dataset.cf]=val;
+    else if(el.dataset.cp!==undefined)S.cdraft.payment[el.dataset.cp]=val;
+    else if(el.dataset.cc!==undefined){const i=+el.dataset.cc;if(el.dataset.k==='main'&&val)S.cdraft.contacts.forEach((p,j)=>p.main=j===i);else S.cdraft.contacts[i][el.dataset.k]=val;if(el.dataset.k==='main'&&e.type==='change')render()}
+    else S.cdraft.addresses[+el.dataset.ca][el.dataset.k]=val;
+    return}
   if(el.dataset.fx!==undefined){const f=S.fix[el.dataset.fx];if(f)f[el.dataset.k]=v;return}
   if(el.dataset.r2!==undefined){const f=S.rcv[el.dataset.r2];if(f)f[el.dataset.k]=v;return}
   if(el.dataset.v!==undefined&&S.idraft){S.idraft[el.dataset.v]=v;return}
   if(el.id==='ph'){if(e.type==='change')recPhoto(el.files[0]);return}
   if(el.dataset.c!==undefined&&S.rec){S.rec[el.dataset.c]=v;if(el.dataset.c==='qty')S.rec.over=false;if(e.type==='change'&&el.dataset.re){S.rec.msg='';render()}return}
   if(!d)return;
-  if(el.dataset.f!==undefined)d[el.dataset.f]=v;
+  if(el.dataset.f!==undefined){d[el.dataset.f]=v;if(el.dataset.f==='clientId'){const c=S.clients[v],cp=c&&c.payment;if(cp){if(d.payment.prepayPct===''&&cp.prepayPct!==''&&cp.prepayPct!==undefined)d.payment.prepayPct=cp.prepayPct;if(d.payment.deferDays===''&&cp.deferDays!==''&&cp.deferDays!==undefined)d.payment.deferDays=cp.deferDays}}}
   else if(el.dataset.p!==undefined)d.payment[el.dataset.p]=v;
   else if(el.dataset.i!==undefined)d.items[+el.dataset.i][el.dataset.k]=v;
   else if(el.dataset.r!==undefined)d.schedule[+el.dataset.r][el.dataset.k]=v;

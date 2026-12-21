@@ -69,7 +69,12 @@ function strip(col: Col, d: Record<string, unknown>, role: string) {
     const { price: _p, ...p } = d;
     return p;
   }
-  if (col === "clients") return { id: d.id, name: d.name };
+  if (col === "clients") {
+    // Склад бачить лише адреси доставки і контакти приймання/логістики; реквізити й умови — ні.
+    if (role !== "store") return { id: d.id, name: d.name };
+    const contacts = ((d.contacts as Record<string, any>[]) ?? []).filter((p) => (p.roles ?? []).some((r: string) => r === "recv" || r === "log"));
+    return { id: d.id, name: d.name, addresses: d.addresses ?? [], contacts };
+  }
   return d;
 }
 
