@@ -12,6 +12,7 @@ export const ST: Record<string, string> = {
   rejected: "Відхилено",
 };
 export const CATS: Record<string, string> = {
+  kits: "Комплекти деталей (субпідряд)",
   materials: "Матеріали",
   boxes: "Покупні вироби, коробки",
   cutting: "Порізка, субпідряд",

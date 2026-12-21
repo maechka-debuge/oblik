@@ -10,7 +10,7 @@ const CORS = {
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...CORS, "content-type": "application/json" } });
 
-const COLS = ["clients", "products", "orders", "production", "shipments"] as const;
+const COLS = ["clients", "products", "orders", "production", "shipments", "receipts"] as const;
 type Col = typeof COLS[number];
 const MONEY = ["owner", "manager"];
 const WRITE: Record<Col, string[]> = {
@@ -19,6 +19,7 @@ const WRITE: Record<Col, string[]> = {
   orders: ["owner", "manager"],
   production: ["owner", "manager", "store", "worker"],
   shipments: ["owner", "manager", "store"],
+  receipts: ["owner", "manager", "store"],
 };
 const ACTIVE = ["owner", "manager", "store", "worker", "accountant"];
 
@@ -139,7 +140,7 @@ Deno.serve(async (req) => {
         if (!COLS.includes(col) || !doc?.id) return json({ error: "bad_request" }, 400);
         if (!WRITE[col].includes(w.role)) return json({ error: "forbidden" }, 403);
         const { data: prev } = await sb.from(col).select("data,updated_by").eq("id", doc.id).maybeSingle();
-        if (prev && (col === "production" || col === "shipments") && !MONEY.includes(w.role)) {
+        if (prev && (col === "production" || col === "shipments" || col === "receipts") && !MONEY.includes(w.role)) {
           return json({ error: "forbidden" }, 403); // записи виконання змінюють лише власники/менеджер
         }
         const data = { ...doc, author: prev?.data?.author ?? w.tg_id, authorName: prev?.data?.authorName ?? w.name };
@@ -154,7 +155,7 @@ Deno.serve(async (req) => {
         if (!COLS.includes(col) || !id) return json({ error: "bad_request" }, 400);
         const { data: prev } = await sb.from(col).select("data").eq("id", id).maybeSingle();
         if (!prev) return json({ ok: true });
-        const own = (col === "production" || col === "shipments") && prev.data.author === w.tg_id &&
+        const own = (col === "production" || col === "shipments" || col === "receipts") && prev.data.author === w.tg_id &&
           Date.now() - Number(prev.data.createdAt ?? 0) < 86400e3;
         if (!MONEY.includes(w.role) && !own) return json({ error: "forbidden" }, 403);
         const { error } = await sb.from(col).delete().eq("id", id);

@@ -196,6 +196,10 @@ async function onCallback(q: any) {
     await tg("answerCallbackQuery", { callback_query_id: q.id, text: "Готово" });
     await tg("editMessageReplyMarkup", { chat_id: q.message.chat.id, message_id: q.message.message_id,
       reply_markup: { inline_keyboard: [[{ text: DONE[a] ?? "Готово", callback_data: "noop" }]] } });
+    if (a === "recv") {
+      await send(q.message.chat.id, "Вкажіть, що саме і скільки прийшло (наприклад, комплекти деталей), щоб це потрапило на склад:",
+        { reply_markup: { inline_keyboard: [[{ text: "Внести прихід", web_app: { url: WEB_URL + "?inv=" + encodeURIComponent(invId) } }]] } });
+    }
     return;
   }
   const { data: me } = await sb.from("staff").select("role").eq("tg_id", q.from.id).maybeSingle();
