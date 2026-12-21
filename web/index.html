@@ -103,7 +103,7 @@ const ROUTES={own:'Власна порізка',bought:'Покупна коро�
 const ACTIVE=['accepted','inwork','shipping','shipped'];
 const COLS=['clients','products','orders','production','shipments'];
 const S={clients:{},products:{},orders:{},production:{},shipments:{},dv:{},ready:Object.fromEntries(COLS.map(c=>[c,false])),view:'list',id:null,filter:'active',month:null,day:null,draft:null,orig:'',ui:{},refEdit:null,rec:null,slow:false,err:''};
-S.photos={};S.rcv={};S.fix={};S.money={};S.billing={};S.settings={};S.receipts={};S.auth='checking';S.me=null;S.money=false;S.staff=null;
+S.photos={};S.rcv={};S.fix={};S.money={};S.billing={};S.settings={};S.receipts={};S.auth='checking';S.me=null;S.fin=false;S.staff=null;
 const canPhoto=()=>['owner','manager','store'].includes(S.me&&S.me.role);
 function derive(o){
   const sh=Object.values(S.shipments).filter(x=>x.orderId===o.id),pr=Object.values(S.production).filter(x=>x.orderId===o.id);
@@ -220,7 +220,7 @@ const FILTERS={active:['Активні',o=>ACTIVE.includes(o.status)],draft:['Ч
 function vList(){
   const all=Object.values(S.dv);
   const list=all.filter(FILTERS[S.filter][1]).sort((a,b)=>{const na=totals(a).next?.date||'9',nb=totals(b).next?.date||'9';return na<nb?-1:na>nb?1:(b.createdAt||0)-(a.createdAt||0)});
-  let h=S.money?`<div class="row" style="margin-bottom:10px"><button class="btn p" data-a="new" style="flex:1">+ Нове замовлення</button></div>`:'';
+  let h=S.fin?`<div class="row" style="margin-bottom:10px"><button class="btn p" data-a="new" style="flex:1">+ Нове замовлення</button></div>`:'';
   if(all.length)h+=`<input id="q" placeholder="Пошук: номер або клієнт" style="margin-bottom:8px">`;
   h+=`<div class="chips">${Object.entries(FILTERS).map(([k,[l,f]])=>`<button class="chip${S.filter===k?' on':''}" data-a="flt" data-k="${k}">${l} · ${all.filter(f).length}</button>`).join('')}</div>`;
   if(!all.length)return h+`<div class="empty"><p><b>Замовлень ще немає.</b></p><p>Створіть перше: клієнт, вироби, кількість, ціна і графік відвантажень, який дав клієнт.</p></div>`;
@@ -231,7 +231,7 @@ function vList(){
       <div class="top"><div><b>№ ${esc(o.number)}</b><div class="muted" style="font-size:14px">${esc(cname(o.clientId))}</div></div><div style="text-align:right"><span class="st ${sc}">${sl}</span>${t.overdue?'<div><span class="st s6" style="margin-top:4px">Прострочено</span></div>':''}</div></div>
       <div class="bar"><i style="width:${p}%"></i></div>
       <div class="meta"><span>Відвантажено ${num(t.shipped)} з ${num(t.qty)}</span><span>${t.next?'Далі: '+fmtD(t.next.date)+' · '+num(t.next.qty-(+t.next.shipped||0))+' шт':'Графіку немає'}</span></div>
-      <div class="meta" style="margin-top:2px"><span>${S.money?money(t.sum):''}</span><span>${o.dueDate?'До '+fmtD(o.dueDate):''}</span></div>
+      <div class="meta" style="margin-top:2px"><span>${S.fin?money(t.sum):''}</span><span>${o.dueDate?'До '+fmtD(o.dueDate):''}</span></div>
     </button>`}).join('');
 }
 
@@ -242,11 +242,11 @@ function vOrder(){
   const bad=d.filter(x=>x.got!==x.need);
   let h=`<button class="btn g" data-a="go" data-v="list" style="padding-left:0">← Усі замовлення</button>
   <div class="row" style="justify-content:space-between;margin-top:4px"><h2 style="font-size:28px">№ ${esc(o.number)}</h2><span class="st ${sc}">${sl}</span></div>
-  <div class="muted">${esc(cname(o.clientId))} · ${esc(TYPES[o.type]||'')}</div>
+  <div class="muted"><button class="btn g" data-a="cOpen" data-id="${esc(o.clientId)}" style="padding:0;font-weight:500">${esc(cname(o.clientId))} ›</button> · ${esc(TYPES[o.type]||'')}</div>
   ${t.overdue?'<div class="banner bad" style="margin-top:10px">Є прострочені відвантаження.</div>':''}
   ${o.status==='cancelled'&&o.cancelReason?`<div class="banner bad" style="margin-top:10px">Причина скасування: ${esc(o.cancelReason)}</div>`:''}
-  <div class="kpi"><div><small>Кількість</small><strong>${num(t.qty)} шт</strong></div>${S.money?`<div><small>Сума</small><strong>${money(t.sum)}</strong></div>`:`<div><small>Виготовлено</small><strong>${num(o.made)} шт</strong></div>`}<div><small>Відвантажено</small><strong>${num(t.shipped)} шт</strong></div><div><small>Наступне відвантаження</small><strong>${t.next?fmtD(t.next.date):'—'}</strong></div></div>`;
-  h+=`<div class="sec"><h3>Позиції</h3><table class="tl">${(o.items||[]).map(i=>`<tr><td>${esc(pname(i.productId))}<div class="muted" style="font-size:12px">${esc(ROUTES[i.route]||'')}</div></td>${S.money?`<td class="n">${num(i.qty)} × ${money(i.price)}</td><td class="n"><b>${money(i.qty*i.price)}</b></td>`:`<td class="n"><b>${num(i.qty)} шт</b></td>`}</tr>`).join('')}</table></div>`;
+  <div class="kpi"><div><small>Кількість</small><strong>${num(t.qty)} шт</strong></div>${S.fin?`<div><small>Сума</small><strong>${money(t.sum)}</strong></div>`:`<div><small>Виготовлено</small><strong>${num(o.made)} шт</strong></div>`}<div><small>Відвантажено</small><strong>${num(t.shipped)} шт</strong></div><div><small>Наступне відвантаження</small><strong>${t.next?fmtD(t.next.date):'—'}</strong></div></div>`;
+  h+=`<div class="sec"><h3>Позиції</h3><table class="tl">${(o.items||[]).map(i=>`<tr><td>${esc(pname(i.productId))}<div class="muted" style="font-size:12px">${esc(ROUTES[i.route]||'')}</div></td>${S.fin?`<td class="n">${num(i.qty)} × ${money(i.price)}</td><td class="n"><b>${money(i.qty*i.price)}</b></td>`:`<td class="n"><b>${num(i.qty)} шт</b></td>`}</tr>`).join('')}</table></div>`;
   h+=`<div class="sec"><h3>Графік відвантажень</h3>${bad.length?`<div class="chk bad" style="margin:0 0 8px">${bad.map(x=>`${esc(pname(x.it.productId))}: у графіку ${num(x.got)} з ${num(x.need)}`).join('<br>')}</div>`:''}
   ${(o.schedule||[]).length?`<table class="tl">${sorted(o.schedule).map(r=>{const[l,c]=rowSt(r,o);return`<tr><td>${fmtDW(r.date)}${(o.items||[]).length>1?`<div class="muted" style="font-size:12px">${esc(iname(o,r.itemId))}</div>`:''}</td><td class="n">${+r.shipped?num(r.shipped)+' / ':''}${num(r.qty)} шт</td><td class="n"><span class="st ${c}">${l}</span></td></tr>`}).join('')}</table>`:'<p class="muted" style="margin:0">Графік ще не внесено.</p>'}
   ${(o.scheduleHistory||[]).length?`<details class="line"><summary>Історія змін графіка · ${o.scheduleHistory.length}</summary>${[...o.scheduleHistory].reverse().map(v=>`<div style="padding:8px 0;font-size:14px;border-top:1px solid var(--line)"><b>${new Date(v.at).toLocaleDateString('uk-UA')}</b>: ${esc(v.reason)}<div class="muted" style="font-size:13px">Було: ${sorted(v.schedule||[]).map(r=>fmtD(r.date)+' · '+num(r.qty)).join('; ')||'порожньо'}</div></div>`).join('')}</details>`:''}</div>`;
@@ -254,7 +254,7 @@ function vOrder(){
     const ready=o.made-o.shippedTot,log=[...o.pr.map(x=>({...x,k:'make'})),...o.sh.map(x=>({...x,k:'ship'}))].sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.createdAt||0)-(a.createdAt||0));
     h+=`<div class="sec"><h3>Виконання</h3><div class="kpi" style="margin-top:0"><div><small>Виготовлено</small><strong>${num(o.made)} шт</strong></div><div><small>Готові на складі</small><strong style="${ready<0?'color:var(--red)':''}">${num(ready)} шт</strong></div><div><small>Відвантажено</small><strong>${num(o.shippedTot)} шт</strong></div><div><small>Лишилось відвантажити</small><strong>${num(Math.max(0,t.qty-o.shippedTot))} шт</strong></div></div>
     ${canRec(o)?`<div class="grid2"><button class="btn" data-a="recGo" data-t="make" data-id="${esc(o.id)}">+ Виготовлено</button><button class="btn p" data-a="recGo" data-t="ship" data-id="${esc(o.id)}">+ Відвантажено</button></div>`:''}
-    ${log.length?`<details class="line"${log.length<=6?' open':''}><summary>Журнал · ${log.length}</summary>${log.map(x=>`<div class="ref"><div><div><span class="st ${x.k==='ship'?'r4':'r1'}">${x.k==='ship'?'Відвантажено':'Виготовлено'}</span> <b>${num(x.qty)} шт</b> · ${fmtD(x.date)}</div><div class="muted" style="font-size:13px">${esc([(o.items||[]).length>1?iname(o,x.itemId):'',x.ttn?'ТТН '+x.ttn:'',x.note||''].filter(Boolean).join(' · '))}</div>${x.photo?`<a href="${esc(S.photos[x.photo]||'#')}" target="_blank" rel="noopener" style="font-size:13px;color:var(--acc)">${x.photoType==='application/pdf'?'Документ PDF':'<img src="'+esc(S.photos[x.photo]||'')+'" alt="Фото документа" style="width:72px;height:72px;object-fit:cover;border-radius:8px;margin-top:6px;display:block">'}</a>`:''}</div>${!(S.money||(S.me&&x.author===S.me.tg_id&&Date.now()-(x.createdAt||0)<864e5))?'':S.ui['d'+x.id]?`<div class="row"><button class="btn d" data-a="recDel" data-c="${x.k==='ship'?'shipments':'production'}" data-id="${esc(x.id)}">Видалити</button><button class="btn g" data-a="ui" data-k="d${esc(x.id)}">Ні</button></div>`:`<button class="x" data-a="ui" data-k="d${esc(x.id)}" aria-label="Видалити запис">×</button>`}</div>`).join('')}</details>`:'<p class="muted" style="margin:10px 0 0;font-size:14px">Записів ще немає.</p>'}</div>`;
+    ${log.length?`<details class="line"${log.length<=6?' open':''}><summary>Журнал · ${log.length}</summary>${log.map(x=>`<div class="ref"><div><div><span class="st ${x.k==='ship'?'r4':'r1'}">${x.k==='ship'?'Відвантажено':'Виготовлено'}</span> <b>${num(x.qty)} шт</b> · ${fmtD(x.date)}</div><div class="muted" style="font-size:13px">${esc([(o.items||[]).length>1?iname(o,x.itemId):'',x.ttn?'ТТН '+x.ttn:'',x.note||''].filter(Boolean).join(' · '))}</div>${x.photo?`<a href="${esc(S.photos[x.photo]||'#')}" target="_blank" rel="noopener" style="font-size:13px;color:var(--acc)">${x.photoType==='application/pdf'?'Документ PDF':'<img src="'+esc(S.photos[x.photo]||'')+'" alt="Фото документа" style="width:72px;height:72px;object-fit:cover;border-radius:8px;margin-top:6px;display:block">'}</a>`:''}</div>${!(S.fin||(S.me&&x.author===S.me.tg_id&&Date.now()-(x.createdAt||0)<864e5))?'':S.ui['d'+x.id]?`<div class="row"><button class="btn d" data-a="recDel" data-c="${x.k==='ship'?'shipments':'production'}" data-id="${esc(x.id)}">Видалити</button><button class="btn g" data-a="ui" data-k="d${esc(x.id)}">Ні</button></div>`:`<button class="x" data-a="ui" data-k="d${esc(x.id)}" aria-label="Видалити запис">×</button>`}</div>`).join('')}</details>`:'<p class="muted" style="margin:10px 0 0;font-size:14px">Записів ще немає.</p>'}</div>`;
   }
   h+=vOrderMoney(o,t)+vOrderBilling(o);
   const pay=o.payment||{};
@@ -267,7 +267,7 @@ function vOrder(){
   ${o.owner?`<tr><td class="muted">Відповідальний</td><td class="n">${esc(o.owner)}</td></tr>`:''}
   </table>${o.comment?`<p style="white-space:pre-wrap;margin:10px 0 0;font-size:14px">${esc(o.comment)}</p>`:''}</div>`;
   h+=`<div id="msg"></div><div class="stack">`;
-  if(!S.money)return h+'</div>';
+  if(!S.fin)return h+'</div>';
   if(o.status==='draft')h+=`<button class="btn p full" data-a="accept">Прийняти замовлення</button>`;
   if(o.status!=='cancelled'&&o.status!=='closed')h+=`<button class="btn full" data-a="edit">Редагувати</button>`;
   if(o.status!=='cancelled'&&o.status!=='closed'){
@@ -531,7 +531,7 @@ function vOrderMoney(o,t){
 
 /* ---------- recent records: fix or delete ---------- */
 const RCOL={make:'production',ship:'shipments',in:'receipts'};
-const canFix=x=>S.money||(S.me&&x.author===S.me.tg_id&&Date.now()-(x.createdAt||0)<864e5);
+const canFix=x=>S.fin||(S.me&&x.author===S.me.tg_id&&Date.now()-(x.createdAt||0)<864e5);
 function recentLabel(t,x){
   if(t==='in')return esc(pname(x.productId))+(x.ply==='own'?' · наша фанера':'')+(x.supplier?' · '+esc(x.supplier):'');
   const o=S.dv[x.orderId];return o?'№ '+esc(o.number)+' · '+esc(cname(o.clientId))+((o.items||[]).length>1?' · '+esc(iname(o,x.itemId)):''):'Замовлення видалено';
@@ -551,7 +551,7 @@ function vRecent(t){
       ${t==='in'?`<div class="chips" style="padding:0"><button class="chip${f.ply!=='own'?' on':''}" data-a="fixPly" data-id="${esc(x.id)}" data-k="sub">Фанера субпідрядника</button><button class="chip${f.ply==='own'?' on':''}" data-a="fixPly" data-id="${esc(x.id)}" data-k="own">Наша фанера</button></div>`:''}
       <div id="fmsg-${esc(x.id)}"></div><div class="row"><button class="btn p" data-a="fixSave" data-c="${col}" data-id="${esc(x.id)}">Зберегти</button><button class="btn g" data-a="fixClose" data-id="${esc(x.id)}">Скасувати</button></div></div>`;
     return row}).join('')}
-  <p class="muted" style="font-size:12px;margin:8px 0 0">${S.money?'Ви можете змінити або видалити будь-який запис.':'Свій запис можна виправити або видалити протягом доби. Пізніше — через власника.'}</p></div>`;
+  <p class="muted" style="font-size:12px;margin:8px 0 0">${S.fin?'Ви можете змінити або видалити будь-який запис.':'Свій запис можна виправити або видалити протягом доби. Пізніше — через власника.'}</p></div>`;
 }
 async function fixSave(col,id){
   const x=S[col][id],f=S.fix[id],m=$('#fmsg-'+id),fail=t=>{m.innerHTML=`<div class="chk bad">${t}</div>`};
@@ -701,7 +701,7 @@ function vHome(){
   }
   const k=Object.keys(S.receipts||{}).length?kits():{},buy=Object.keys(k).filter(id=>S.products[id]&&k[id].need-(k[id].in-k[id].used)>0);
   if(buy.length&&role()!=='worker')h+=`<div class="sec"><h3>Комплекти: треба докупити</h3>${buy.map(id=>{const x=k[id],st=x.in-x.used;return`<div class="ref"><div><div>${esc(pname(id))}</div><div class="muted" style="font-size:13px">на складі ${num(st)}, треба під замовлення ${num(x.need)}</div></div><span class="st r6">${num(x.need-st)}</span></div>`}).join('')}</div>`;
-  h+=`<div class="row" style="margin-top:4px">${T.includes('list')?'<button class="btn" data-a="go" data-v="cal">Календар</button>':''}${S.money?'<button class="btn" data-a="go" data-v="refs">Довідники і працівники</button>':''}</div>`;
+  h+=`<div class="row" style="margin-top:4px">${T.includes('list')?'<button class="btn" data-a="go" data-v="cal">Календар</button>':''}${S.fin?'<button class="btn" data-a="go" data-v="refs">Довідники і працівники</button>':''}</div>`;
   return h;
 }
 
@@ -720,16 +720,16 @@ function clientNorm(c){
 const telHref=p=>'tel:'+String(p||'').replace(/[^\d+]/g,'');
 function vClientList(){
   const list=Object.values(S.clients).sort((a,b)=>a.name.localeCompare(b.name,'uk'));
-  return`<div class="sec"><div class="row" style="justify-content:space-between"><h3>Клієнти · ${list.length}</h3>${S.money?'<button class="btn g" data-a="cNew">+ Клієнт</button>':''}</div>
+  return`<div class="sec"><div class="row" style="justify-content:space-between"><h3>Клієнти · ${list.length}</h3>${S.fin?'<button class="btn g" data-a="cNew">+ Клієнт</button>':''}</div>
   ${list.length?list.map(c0=>{const c=clientNorm(c0),m=c.contacts.find(x=>x.main)||c.contacts[0],[sl,sc]=CSTAT[c.status]||CSTAT.active;
-    return`<div class="ref" data-a="cOpen" data-id="${esc(c.id)}" style="cursor:pointer"><div><div>${esc(c.name)}</div><div class="muted" style="font-size:13px">${esc([m&&m.name,m&&m.phone].filter(Boolean).join(' · ')||'контактів немає')}</div></div>${S.money?`<span class="st ${sc}">${sl}</span>`:''}</div>`}).join(''):'<p class="muted" style="margin:8px 0 0">Клієнтів ще немає.</p>'}</div>`;
+    return`<div class="ref" data-a="cOpen" data-id="${esc(c.id)}" style="cursor:pointer"><div><div>${esc(c.name)}</div><div class="muted" style="font-size:13px">${esc([m&&m.name,m&&m.phone].filter(Boolean).join(' · ')||'контактів немає')}</div></div>${S.fin?`<span class="st ${sc}">${sl}</span>`:''}</div>`}).join(''):'<p class="muted" style="margin:8px 0 0">Клієнтів ще немає.</p>'}</div>`;
 }
 function vClient(){
   const c0=S.clients[S.cid];if(!c0)return`<div class="empty">Клієнта не знайдено. <button class="btn g" data-a="go" data-v="refs">До довідників</button></div>`;
   const c=clientNorm(c0),[sl,sc]=CSTAT[c.status]||CSTAT.active;
   const orders=Object.values(S.dv).filter(o=>o.clientId===c.id).sort((a,b)=>(b.date||'')<(a.date||'')?-1:1);
-  let h=`<button class="btn g" data-a="go" data-v="refs" style="padding-left:0">← Довідники</button>
-  <div class="row" style="justify-content:space-between;margin-top:4px"><h2 style="font-size:26px">${esc(c.name)}</h2>${S.money?`<span class="st ${sc}">${sl}</span>`:''}</div>
+  let h=`${S.fin?'<button class="btn g" data-a="go" data-v="refs" style="padding-left:0">← Довідники</button>':'<button class="btn g" data-a="go" data-v="list" style="padding-left:0">← Замовлення</button>'}
+  <div class="row" style="justify-content:space-between;margin-top:4px"><h2 style="font-size:26px">${esc(c.name)}</h2>${S.fin?`<span class="st ${sc}">${sl}</span>`:''}</div>
   ${c.fullName||c.kind?`<div class="muted">${esc([c.kind,c.fullName].filter(Boolean).join(' · '))}</div>`:''}`;
   if(S.money){
     const tot=orders.filter(o=>o.status!=='cancelled'),sum=tot.reduce((s,o)=>s+totals(o).sum,0);
@@ -744,7 +744,7 @@ function vClient(){
     ${p.note?`<div class="muted" style="font-size:13px;margin-top:4px">${esc(p.note)}</div>`:''}</div>`).join(''):'<p class="muted" style="margin:0">Контактів ще немає.</p>'}</div>`;
   if(c.addresses.length)h+=`<div class="sec"><h3>Адреси доставки</h3>${c.addresses.map(a=>`<div style="padding:8px 0;border-top:1px solid var(--line)"><b>${esc(a.label||'Адреса')}</b><div style="font-size:14px">${esc(a.address||'')}</div>${a.np?`<div class="muted" style="font-size:13px">Нова пошта: ${esc(a.np)}</div>`:''}</div>`).join('')}</div>`;
   if(S.money&&(c.code||c.legalAddress||c.iban||c.site||c.source||c.note))h+=`<div class="sec"><h3>Реквізити і примітки</h3><table class="tl">${[['ЄДРПОУ / ІПН',c.code],['Платник ПДВ',c.vat?'так':''],['Юридична адреса',c.legalAddress],['IBAN',c.iban],['Сайт',c.site],['Джерело',c.source]].filter(r=>r[1]).map(([l,v])=>`<tr><td class="muted">${l}</td><td class="n" style="white-space:normal">${esc(v)}</td></tr>`).join('')}</table>${c.note?`<p style="white-space:pre-wrap;margin:10px 0 0;font-size:14px">${esc(c.note)}</p>`:''}</div>`;
-  if(orders.length&&tabs().includes('list'))h+=`<div class="sec"><h3>Замовлення</h3>${orders.slice(0,20).map(o=>{const[l,cl]=ST[o.status]||ST.draft;return`<div class="ev" data-a="open" data-id="${esc(o.id)}"><div><b>№ ${esc(o.number)}</b> · ${fmtD(o.date)}<div class="muted" style="font-size:13px">${num(totals(o).qty)} шт${S.money?' · '+money(totals(o).sum):''}</div></div><span class="st ${cl}">${l}</span></div>`}).join('')}</div>`;
+  if(orders.length&&tabs().includes('list'))h+=`<div class="sec"><h3>Замовлення</h3>${orders.slice(0,20).map(o=>{const[l,cl]=ST[o.status]||ST.draft;return`<div class="ev" data-a="open" data-id="${esc(o.id)}"><div><b>№ ${esc(o.number)}</b> · ${fmtD(o.date)}<div class="muted" style="font-size:13px">${num(totals(o).qty)} шт${S.fin?' · '+money(totals(o).sum):''}</div></div><span class="st ${cl}">${l}</span></div>`}).join('')}</div>`;
   if(S.money)h+=`<div class="row"><button class="btn p" data-a="cEdit" data-id="${esc(c.id)}">Змінити картку</button></div>`;
   return h;
 }
@@ -1072,7 +1072,7 @@ async function start(){
       if(m){history.replaceState(null,'',location.pathname);try{const r=await api('login',{code:m[1]});try{localStorage.setItem('oblik_session',r.token)}catch(er){}AUTH='session '+r.token}catch(er){S.auth=er.code==='login_expired'?'expired':'error';return render()}}
       else{let t='';try{t=localStorage.getItem('oblik_session')||''}catch(er){}if(!t){S.auth='nologin';return render()}AUTH='session '+t}
     }
-    S.me=await api('me');S.money=['owner','manager'].includes(S.me.role);
+    S.me=await api('me');S.fin=['owner','manager'].includes(S.me.role);
     if(['pending','blocked'].includes(S.me.role)){S.auth=S.me.role;return render()}
     $('#sync').textContent=S.me.name+' · '+(ROLE[S.me.role]||'');
     await loadAll();S.auth='ok';if(tabs().includes('home'))S.view='home';{const q=new URLSearchParams(location.search).get('inv'),h=location.hash.match(/inv=([\w-]+)/),iv=q||(h&&h[1]);if(iv&&tabs().includes('inv')){S.view='inv';S.invF='all';S.invOpen=iv;S.ui={['rc'+iv]:true}}}if(!tabs().includes(S.view))S.view=tabs()[0];if(S.view==='rec'&&!S.rec)recInit();render();
