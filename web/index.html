@@ -103,7 +103,7 @@ const ROUTES={own:'Власна порізка',bought:'Покупна коро�
 const ACTIVE=['accepted','inwork','shipping','shipped'];
 const COLS=['clients','products','orders','production','shipments'];
 const S={clients:{},products:{},orders:{},production:{},shipments:{},dv:{},ready:Object.fromEntries(COLS.map(c=>[c,false])),view:'list',id:null,filter:'active',month:null,day:null,draft:null,orig:'',ui:{},refEdit:null,rec:null,slow:false,err:''};
-S.photos={};S.rcv={};S.receipts={};S.auth='checking';S.me=null;S.money=false;S.staff=null;
+S.photos={};S.rcv={};S.fix={};S.receipts={};S.auth='checking';S.me=null;S.money=false;S.staff=null;
 const canPhoto=()=>['owner','manager','store'].includes(S.me&&S.me.role);
 function derive(o){
   const sh=Object.values(S.shipments).filter(x=>x.orderId===o.id),pr=Object.values(S.production).filter(x=>x.orderId===o.id);
@@ -392,7 +392,7 @@ function vRec(){
   if(o&&!items.some(i=>i.id===R.itemId))R.itemId=items[0]?.id||'';
   const t=today();if(S.me&&S.me.role==='worker')R.t='make';
   let h=S.me&&S.me.role==='worker'?'':`<div class="chips" style="padding-bottom:12px"><button class="chip${R.t==='make'?' on':''}" data-a="recT" data-t="make">Виготовлено</button><button class="chip${R.t==='ship'?' on':''}" data-a="recT" data-t="ship">Відвантаження</button>${canSubmit()?`<button class="chip${R.t==='in'?' on':''}" data-a="recT" data-t="in">Прихід комплектів</button>`:''}</div>`;
-  if(R.t==='in')return h+vReceiptForm(R)+vKits();
+  if(R.t==='in')return h+vReceiptForm(R)+vRecent('in')+vKits();
   if(!list.length)return h+`<div class="empty"><p><b>Немає прийнятих замовлень.</b></p><p>Записувати виготовлення і відвантаження можна після того, як замовлення прийнято.</p></div>`;
   h+=`<div class="sec stack">
    <label>Замовлення<select data-c="orderId" data-re="1">${opt('','Оберіть замовлення',R.orderId)}${list.map(x=>opt(x.id,'№ '+x.number+' · '+cname(x.clientId),R.orderId)).join('')}</select></label>
@@ -411,6 +411,7 @@ function vRec(){
   h+=`<div id="msg">${R.msg}</div><button class="btn p full" data-a="recSave" style="min-height:52px"${o?'':' disabled'}>${R.t==='ship'?'Записати відвантаження':'Записати виготовлення'}</button></div>`;
   const plan=Object.values(S.dv).filter(canRec).flatMap(x=>x.schedule.filter(r=>r.date<=t&&(+r.shipped||0)<(+r.qty||0)).map(r=>({x,r}))).sort((a,b)=>a.r.date<b.r.date?-1:1);
   if(R.t==='make'&&o){const it=items.find(i=>i.id===R.itemId),x=it&&kits()[it.productId];if(x&&x.in){const st=x.in-x.used;h=h.replace('<div id="msg">','<div class="chk '+(st<(+R.qty||1)?'warn':'ok')+'" style="margin:0 0 8px">Комплектів деталей на складі: '+num(st)+'</div><div id="msg">')}}
+  h+=vRecent(R.t);
   if(role()!=='worker'&&R.t!=='ship')h+=vKits();
   if(plan.length&&R.t==='ship')h+=`<div class="day"><h3>До відвантаження сьогодні і прострочене</h3>${plan.map(({x,r})=>`<div class="ev" data-a="recPick" data-id="${esc(x.id)}" data-i="${esc(r.itemId)}" data-n="${(+r.qty)-(+r.shipped||0)}"><div><b>№ ${esc(x.number)}</b> · ${esc(cname(x.clientId))}<div class="muted" style="font-size:13px">${fmtD(r.date)} · ${(x.items||[]).length>1?esc(iname(x,r.itemId))+' · ':''}${num((+r.qty)-(+r.shipped||0))} шт</div></div><span class="st ${r.date<t?'r6':'r2'}">${r.date<t?'Прострочено':'Сьогодні'}</span></div>`).join('')}</div>`;
   return h;
@@ -523,6 +524,38 @@ function vOrderMoney(o,t){
   return`<div class="sec"><h3>Гроші замовлення <span class="muted" style="font-weight:400;font-size:12px">· бачите лише ви</span></h3>
   <div class="kpi" style="margin-top:0"><div><small>Сума замовлення</small><strong>${money(t.sum)}</strong></div><div><small>Витрати за рахунками</small><strong>${money(cost)}</strong></div><div><small>Маржа до праці</small><strong style="${mg<0?'color:var(--red)':''}">${money(mg)}</strong></div><div><small>Маржа, %</small><strong>${pct}%</strong></div></div>
   <p class="muted" style="font-size:13px;margin:0">Рахунків прив’язано: ${inv.length}, з них оплачено на ${money(paid)}.${est&&estOk?` За середньою ціною комплектів витрати на все замовлення ≈ ${money(est)}, маржа ≈ ${money(mg2)}.`:''} Праця (зарплата) і накладні сюди ще не входять.</p></div>`;
+}
+
+/* ---------- recent records: fix or delete ---------- */
+const RCOL={make:'production',ship:'shipments',in:'receipts'};
+const canFix=x=>S.money||(S.me&&x.author===S.me.tg_id&&Date.now()-(x.createdAt||0)<864e5);
+function recentLabel(t,x){
+  if(t==='in')return esc(pname(x.productId))+(x.ply==='own'?' · наша фанера':'')+(x.supplier?' · '+esc(x.supplier):'');
+  const o=S.dv[x.orderId];return o?'№ '+esc(o.number)+' · '+esc(cname(o.clientId))+((o.items||[]).length>1?' · '+esc(iname(o,x.itemId)):''):'Замовлення видалено';
+}
+function vRecent(t){
+  const col=RCOL[t],all=Object.values(S[col]||{}).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  const list=(role()==='worker'?all.filter(x=>S.me&&x.author===S.me.tg_id):all).slice(0,15);
+  if(!list.length)return'';
+  const u=S.ui;
+  return`<div class="sec" style="margin-top:16px"><h3>Останні записи</h3>${list.map(x=>{
+    const ed=u['e'+x.id],f=S.fix[x.id];
+    let row=`<div class="ref"><div><div><b>${num(x.qty)} ${t==='in'?'компл.':'шт'}</b> · ${fmtD(x.date)}</div><div class="muted" style="font-size:13px">${recentLabel(t,x)}${x.ttn?' · ТТН '+esc(x.ttn):''}${x.authorName?' · '+esc(x.authorName):''}</div></div>`;
+    if(canFix(x)&&!ed)row+=u['d'+x.id]?`<div class="row"><button class="btn d" data-a="recDel" data-c="${col}" data-id="${esc(x.id)}">Видалити</button><button class="btn g" data-a="ui" data-k="d${esc(x.id)}">Ні</button></div>`:`<div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn g" data-a="fixOpen" data-c="${col}" data-id="${esc(x.id)}">Змінити</button><button class="x" data-a="ui" data-k="d${esc(x.id)}" aria-label="Видалити запис">×</button></div>`;
+    row+='</div>';
+    if(ed&&f)row+=`<div class="stack" style="padding:0 0 12px"><div class="grid2"><label>Кількість<input type="number" inputmode="numeric" min="1" data-fx="${esc(x.id)}" data-k="qty" value="${esc(f.qty)}"></label><label>Дата<input type="date" data-fx="${esc(x.id)}" data-k="date" value="${esc(f.date)}"></label></div>
+      ${t==='ship'?`<label>Номер ТТН<input data-fx="${esc(x.id)}" data-k="ttn" value="${esc(f.ttn||'')}"></label>`:''}
+      ${t==='in'?`<div class="chips" style="padding:0"><button class="chip${f.ply!=='own'?' on':''}" data-a="fixPly" data-id="${esc(x.id)}" data-k="sub">Фанера субпідрядника</button><button class="chip${f.ply==='own'?' on':''}" data-a="fixPly" data-id="${esc(x.id)}" data-k="own">Наша фанера</button></div>`:''}
+      <div id="fmsg-${esc(x.id)}"></div><div class="row"><button class="btn p" data-a="fixSave" data-c="${col}" data-id="${esc(x.id)}">Зберегти</button><button class="btn g" data-a="fixClose" data-id="${esc(x.id)}">Скасувати</button></div></div>`;
+    return row}).join('')}
+  <p class="muted" style="font-size:12px;margin:8px 0 0">${S.money?'Ви можете змінити або видалити будь-який запис.':'Свій запис можна виправити або видалити протягом доби. Пізніше — через власника.'}</p></div>`;
+}
+async function fixSave(col,id){
+  const x=S[col][id],f=S.fix[id],m=$('#fmsg-'+id),fail=t=>{m.innerHTML=`<div class="chk bad">${t}</div>`};
+  const q=Math.round(+f.qty);if(!(q>0))return fail('Вкажіть кількість.');if(!f.date)return fail('Вкажіть дату.');
+  if(col==='shipments'){const o=S.dv[x.orderId],it=o&&(o.items||[]).find(i=>i.id===x.itemId);if(it){const other=shipOf(o,it.id)-(+x.qty||0);if(other+q>+it.qty)return fail(`Забагато: замовлено ${num(it.qty)}, інші відвантаження ${num(other)}.`)}}
+  const doc={...x,qty:q,date:f.date};if(col==='shipments')doc.ttn=String(f.ttn||'').trim();if(col==='receipts')doc.ply=f.ply==='own'?'own':'sub';
+  try{await put(col,doc);delete S.fix[id];S.ui={};toast('Запис виправлено');render()}catch(er){fail(esc(errText(er)))}
 }
 
 /* ---------- invoices ---------- */
@@ -687,6 +720,10 @@ M.addEventListener('click',async e=>{
   const a=e.target.closest('[data-a]');if(!a)return;const k=a.dataset;const d=S.draft;
   try{switch(k.a){
     case'retry':start();break;
+    case'fixOpen':{const x=S[k.c][k.id];S.fix[k.id]={qty:x.qty,date:x.date,ttn:x.ttn||'',ply:x.ply||'sub'};S.ui={['e'+k.id]:true};render();break}
+    case'fixClose':delete S.fix[k.id];S.ui={};render();break;
+    case'fixPly':S.fix[k.id].ply=k.k;render();break;
+    case'fixSave':a.disabled=true;await fixSave(k.c,k.id);break;
     case'recPly':S.rec.ply=k.k;render();break;
     case'rcvPly':S.rcv[k.id].ply=k.k;render();break;
     case'rcvSave':a.disabled=true;await rcvSave(k.id);break;
@@ -744,6 +781,7 @@ function onField(e){
   if(el.dataset.rf!==undefined&&S.refEdit){S.refEdit.obj[el.dataset.rf]=v;return}
   if(el.dataset.staff!==undefined){if(e.type==='change'){const id=+el.dataset.staff;api('setRole',{tg_id:id,role:v}).then(()=>{const p=S.staff.find(x=>x.tg_id===id);if(p)p.role=v;toast('Роль змінено')}).catch(er=>{toast(errText(er));render()})}return}
   if(el.id==='if'){if(e.type==='change'&&el.files.length)invUpload([...el.files]);return}
+  if(el.dataset.fx!==undefined){const f=S.fix[el.dataset.fx];if(f)f[el.dataset.k]=v;return}
   if(el.dataset.r2!==undefined){const f=S.rcv[el.dataset.r2];if(f)f[el.dataset.k]=v;return}
   if(el.dataset.v!==undefined&&S.idraft){S.idraft[el.dataset.v]=v;return}
   if(el.id==='ph'){if(e.type==='change')recPhoto(el.files[0]);return}

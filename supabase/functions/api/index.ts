@@ -141,7 +141,9 @@ Deno.serve(async (req) => {
         if (!WRITE[col].includes(w.role)) return json({ error: "forbidden" }, 403);
         const { data: prev } = await sb.from(col).select("data,updated_by").eq("id", doc.id).maybeSingle();
         if (prev && (col === "production" || col === "shipments" || col === "receipts") && !MONEY.includes(w.role)) {
-          return json({ error: "forbidden" }, 403); // записи виконання змінюють лише власники/менеджер
+          // Свій запис можна виправити протягом доби; пізніше — лише власник або менеджер.
+          const fresh = prev.data?.author === w.tg_id && Date.now() - Number(prev.data?.createdAt ?? 0) < 86400e3;
+          if (!fresh) return json({ error: "forbidden" }, 403);
         }
         const data = { ...doc, author: prev?.data?.author ?? w.tg_id, authorName: prev?.data?.authorName ?? w.name };
         const { error } = await sb.from(col).upsert({ id: doc.id, data, updated_at: new Date().toISOString(), updated_by: w.tg_id });
