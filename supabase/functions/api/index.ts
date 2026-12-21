@@ -1,5 +1,6 @@
 // API застосунку. Кожен запит перевіряє, хто це (Telegram initData або сесія з веб-входу), і що йому дозволено.
 import { sb, verifyInitData, token, fullName, tg, ROLES } from "../_shared/common.ts";
+import { weeklyBackup } from "../_shared/backup.ts";
 import { act, notifyNew, SUBMIT, APPROVE, CATS } from "../_shared/invoices.ts";
 
 const CORS = {
@@ -10,9 +11,13 @@ const CORS = {
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...CORS, "content-type": "application/json" } });
 
-const COLS = ["clients", "products", "orders", "production", "shipments", "receipts", "money", "billing", "settings"] as const;
+const COLS = ["clients", "products", "orders", "production", "shipments", "receipts", "money", "billing", "settings", "materials", "cards", "stockdocs"] as const;
 // Гроші бачить і змінює лише власник.
 const OWNER_ONLY: string[] = ["money", "billing", "settings"];
+// Записи, які свій автор може виправити протягом доби.
+const LOGS: string[] = ["production", "shipments", "receipts", "stockdocs"];
+// Після зміни цих документів журнал складу перебудовується.
+const STOCK: string[] = ["production", "receipts", "stockdocs", "materials", "cards", "orders"];
 type Col = typeof COLS[number];
 const MONEY = ["owner", "manager"];
 const WRITE: Record<Col, string[]> = {
@@ -25,6 +30,9 @@ const WRITE: Record<Col, string[]> = {
   money: ["owner"],
   billing: ["owner"],
   settings: ["owner"],
+  materials: ["owner"],
+  cards: ["owner"],
+  stockdocs: ["owner", "manager", "store"],
 };
 const ACTIVE = ["owner", "manager", "store", "worker", "accountant"];
 
@@ -57,6 +65,12 @@ async function who(req: Request): Promise<Who | null> {
 }
 
 function strip(col: Col, d: Record<string, unknown>, role: string) {
+  // Ціни закупівлі і собівартість бачить лише власник.
+  if (role !== "owner") {
+    if (col === "materials") { const { startPrice: _s, ...m } = d; return m; }
+    if (col === "cards") { const { labor: _l, laborPct: _p, other: _o, ...c } = d; return c; }
+    if (col === "receipts") { const { sum: _s, ...r } = d; return r; }
+  }
   if (MONEY.includes(role)) return d;
   if (col === "orders") {
     const o = { ...d } as Record<string, unknown>;
@@ -78,12 +92,33 @@ function strip(col: Col, d: Record<string, unknown>, role: string) {
   return d;
 }
 
+async function stock(w: Who) {
+  if (!["owner", "manager", "store"].includes(w.role)) return { stock: [], costs: {} };
+  const { data, error } = await sb.rpc("stock_view");
+  if (error) throw error;
+  if (w.role === "owner") return data;
+  return { stock: (data.stock as Record<string, unknown>[]).map(({ price: _p, ...s }) => s), costs: {} };
+}
+
+/** Документ уже збережено, тому збій перебудови не скасовує запис: наступна зміна перебудує журнал заново. */
+async function rebuild(w: Who) {
+  try {
+    const { error } = await sb.rpc("rebuild_stock");
+    if (error) throw error;
+    return { stock: await stock(w) };
+  } catch (e) {
+    console.error("rebuild", e);
+    return { stockError: true };
+  }
+}
+
 async function load(w: Who) {
   const out: Record<string, unknown> = {};
   const cols = w.role === "accountant" ? [] : COLS;
   for (const c of COLS) out[c] = [];
   for (const c of cols) {
     if (OWNER_ONLY.includes(c) && w.role !== "owner") continue;
+    if (w.role === "worker" && ["materials", "cards", "stockdocs", "receipts"].includes(c)) continue;
     const rows: Record<string, unknown>[] = [];
     for (let from = 0; ; from += 1000) {
       const { data, error } = await sb.from(c).select("data").range(from, from + 999);
@@ -113,6 +148,7 @@ async function load(w: Who) {
     (data ?? []).forEach((x) => { if (x.signedUrl && x.path) photos[x.path] = x.signedUrl; });
   }
   out.photos = photos;
+  out.stock = await stock(w);
   return out;
 }
 
@@ -143,24 +179,38 @@ Deno.serve(async (req) => {
 
   try {
     switch (body.action) {
-      case "load":
-        return json(await load(w));
+      case "load": {
+        const out = await load(w);
+        // Копія йде у фоні, щоб не затримувати відкриття застосунку.
+        const job = weeklyBackup().catch((e) => console.error("backup", e));
+        (globalThis as any).EdgeRuntime?.waitUntil?.(job);
+        return json(out);
+      }
+
+      case "moves": {
+        if (!["owner", "manager", "store"].includes(w.role)) return json({ error: "forbidden" }, 403);
+        const { data, error } = await sb.from("stock_moves").select("date,qty,kind,doc_id").eq("material_id", String(body.id ?? "")).order("date", { ascending: false }).order("at", { ascending: false }).order("id", { ascending: false }).limit(60);
+        if (error) throw error;
+        return json({ moves: data });
+      }
 
       case "put": {
         const col = body.col as Col, doc = body.doc as Record<string, any>;
         if (!COLS.includes(col) || !doc?.id) return json({ error: "bad_request" }, 400);
         if (!WRITE[col].includes(w.role)) return json({ error: "forbidden" }, 403);
         const { data: prev } = await sb.from(col).select("data,updated_by").eq("id", doc.id).maybeSingle();
-        if (prev && (col === "production" || col === "shipments" || col === "receipts") && !MONEY.includes(w.role)) {
+        if (prev && LOGS.includes(col) && !MONEY.includes(w.role)) {
           // Свій запис можна виправити протягом доби; пізніше — лише власник або менеджер.
           const fresh = prev.data?.author === w.tg_id && Date.now() - Number(prev.data?.createdAt ?? 0) < 86400e3;
           if (!fresh) return json({ error: "forbidden" }, 403);
         }
-        const data = { ...doc, author: prev?.data?.author ?? w.tg_id, authorName: prev?.data?.authorName ?? w.name };
+        const data: Record<string, any> = { ...doc, author: prev?.data?.author ?? w.tg_id, authorName: prev?.data?.authorName ?? w.name };
+        // Хто не бачить суми приходу, той її й не змінює.
+        if (col === "receipts" && w.role !== "owner" && prev) data.sum = prev.data?.sum ?? "";
         const { error } = await sb.from(col).upsert({ id: doc.id, data, updated_at: new Date().toISOString(), updated_by: w.tg_id });
         if (error) throw error;
         await audit(w, col, doc.id, prev ? "update" : "insert", prev?.data ?? null, data);
-        return json({ ok: true, doc: strip(col, data, w.role) });
+        return json({ ok: true, doc: strip(col, data, w.role), ...(STOCK.includes(col) ? await rebuild(w) : {}) });
       }
 
       case "del": {
@@ -168,14 +218,14 @@ Deno.serve(async (req) => {
         if (!COLS.includes(col) || !id) return json({ error: "bad_request" }, 400);
         const { data: prev } = await sb.from(col).select("data").eq("id", id).maybeSingle();
         if (!prev) return json({ ok: true });
-        const own = (col === "production" || col === "shipments" || col === "receipts") && prev.data.author === w.tg_id &&
+        const own = LOGS.includes(col) && prev.data.author === w.tg_id &&
           Date.now() - Number(prev.data.createdAt ?? 0) < 86400e3;
         if (!MONEY.includes(w.role) && !own) return json({ error: "forbidden" }, 403);
-        if (OWNER_ONLY.includes(col) && w.role !== "owner") return json({ error: "forbidden" }, 403);
+        if (!WRITE[col].includes(w.role)) return json({ error: "forbidden" }, 403);
         const { error } = await sb.from(col).delete().eq("id", id);
         if (error) throw error;
         await audit(w, col, id, "delete", prev.data, null);
-        return json({ ok: true });
+        return json({ ok: true, ...(STOCK.includes(col) ? await rebuild(w) : {}) });
       }
 
       case "upload": {
@@ -221,7 +271,7 @@ Deno.serve(async (req) => {
         await audit(w, "invoices", inv.id, prev ? "update" : "insert", prev ?? null, inv);
         const becameReady = inv.status === "new" && Number(inv.amount) > 0 && !(prev && Number(prev.amount) > 0);
         if (becameReady) await notifyNew(inv).catch((e) => console.error(e));
-        return json({ ok: true, doc: inv });
+        return json({ ok: true, doc: inv, ...(prev && prev.amount !== inv.amount ? await rebuild(w) : {}) });
       }
 
       case "invAct": {

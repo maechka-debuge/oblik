@@ -1,5 +1,6 @@
 // Telegram-бот: реєстрація працівників, кнопка застосунку, вхід у веб-версію, відвантаження на сьогодні.
 import { sb, tg, token, fullName, ROLES, WEB_URL, BOT_TOKEN } from "../_shared/common.ts";
+import { sendBackup } from "../_shared/backup.ts";
 import { act, notifyNew, parseCaption, load as loadInv, summary, SUBMIT, ST, kyivToday } from "../_shared/invoices.ts";
 
 const SECRET = Deno.env.get("WEBHOOK_SECRET") ?? "";
@@ -155,6 +156,10 @@ async function onMessage(m: any) {
     if (st?.invoice_id && await onInvoiceText(m, me, st.invoice_id)) return;
   }
   if (text.startsWith("/pay") && ["accountant", "owner"].includes(me.role)) { await send(chat, await payList()); return; }
+  if (text.startsWith("/backup") && me.role === "owner") {
+    try { await sendBackup(u.id); } catch (e) { console.error(e); await send(chat, "Не вдалося зробити копію. Спробуйте за кілька хвилин."); }
+    return;
+  }
   if (text.startsWith("/web")) {
     const code = token(16);
     await sb.from("sessions").insert({ token: code, tg_id: u.id, kind: "login", expires_at: new Date(Date.now() + 15 * 60e3).toISOString() });
@@ -171,7 +176,7 @@ async function onMessage(m: any) {
     ? "Сюди приходитимуть рахунки до оплати. Після оплати натисніть під рахунком «✅ Оплачено».\n\n/pay — що зараз до оплати\n/web — вхід з комп'ютера"
     : "/today — що відвантажити сьогодні\n/web — вхід з комп'ютера" + (SUBMIT.includes(me.role)
       ? "\n\n<b>Рахунок на оплату:</b> надішліть сюди PDF або фото рахунку, у підписі — сума і постачальник, наприклад <code>12500 Черкіс, коробки 760</code>." : "") +
-      (me.role === "owner" ? "\n/pay — рахунки, що чекають оплати" : "");
+      (me.role === "owner" ? "\n/pay — рахунки, що чекають оплати\n/backup — копія всіх даних файлом" : "");
   await send(chat, `${esc(me.name)}, ваша роль: <b>${ROLES[me.role]}</b>.\n\n${help}`, { reply_markup: appBtn });
 }
 

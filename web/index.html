@@ -103,7 +103,7 @@ const ROUTES={own:'Власна порізка',bought:'Покупна коро�
 const ACTIVE=['accepted','inwork','shipping','shipped'];
 const COLS=['clients','products','orders','production','shipments'];
 const S={clients:{},products:{},orders:{},production:{},shipments:{},dv:{},ready:Object.fromEntries(COLS.map(c=>[c,false])),view:'list',id:null,filter:'active',month:null,day:null,draft:null,orig:'',ui:{},refEdit:null,rec:null,slow:false,err:''};
-S.photos={};S.rcv={};S.fix={};S.money={};S.billing={};S.settings={};S.receipts={};S.auth='checking';S.me=null;S.fin=false;S.staff=null;
+S.photos={};S.rcv={};S.fix={};S.money={};S.billing={};S.settings={};S.receipts={};S.materials={};S.cards={};S.stockdocs={};S.stock={};S.costs={};S.auth='checking';S.me=null;S.fin=false;S.staff=null;
 const canPhoto=()=>['owner','manager','store'].includes(S.me&&S.me.role);
 function derive(o){
   const sh=Object.values(S.shipments).filter(x=>x.orderId===o.id),pr=Object.values(S.production).filter(x=>x.orderId===o.id);
@@ -173,27 +173,27 @@ async function api(action,body={}){
 const errText=e=>ERR[e&&e.code]||(e&&e.code==='offline'?'Немає зв’язку. Перевірте інтернет і спробуйте ще раз.':'Не вдалося виконати. Спробуйте ще раз.');
 async function put(col,obj){
   const o=JSON.parse(JSON.stringify(obj));
-  try{const r=await api('put',{col,doc:o});S[col]={...S[col],[o.id]:r.doc}}
+  try{const r=await api('put',{col,doc:o});setStock(r.stock);if(r.stockError)toast('Записано, але склад перерахується пізніше');S[col]={...S[col],[o.id]:r.doc}}
   catch(e){toast(errText(e));throw e}
 }
-async function del(col,id){try{await api('del',{col,id})}catch(e){toast(errText(e));throw e}const c={...S[col]};delete c[id];S[col]=c}
+async function del(col,id){try{const r=await api('del',{col,id});setStock(r.stock)}catch(e){toast(errText(e));throw e}const c={...S[col]};delete c[id];S[col]=c}
 async function loadAll(){
   const r=await api('load');
-  ['clients','products','orders','production','shipments','invoices','receipts','money','billing','settings'].forEach(c=>{S[c]=Object.fromEntries((r[c]||[]).map(x=>[x.id,x]))});
-  S.photos={...S.photos,...(r.photos||{})};Object.keys(S.ready).forEach(k=>S.ready[k]=true);S.err='';
+  ['clients','products','orders','production','shipments','invoices','receipts','money','billing','settings','materials','cards','stockdocs'].forEach(c=>{S[c]=Object.fromEntries((r[c]||[]).map(x=>[x.id,x]))});
+  S.photos={...S.photos,...(r.photos||{})};setStock(r.stock);Object.keys(S.ready).forEach(k=>S.ready[k]=true);S.err='';
 }
-function refresh(){if(S.view==='edit'||S.view==='invEdit'||S.view==='clientEdit'||S.refEdit||S.mdraft||S.bdraft||S.msd)return;if(S.view==='rec'&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#main input,#main select'))return;render()}
+function refresh(){if(S.view==='edit'||S.view==='invEdit'||S.view==='clientEdit'||S.view==='cardEdit'||S.cimp||S.sdraft||S.matd||S.refEdit||S.mdraft||S.bdraft||S.msd)return;if(S.view==='rec'&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#main input,#main select'))return;render()}
 
 function banner(){
   if(S.err)return`<div class="banner bad">${esc(S.err)}</div>`;
   return'';
 }
-function top(){return S.view==='order'||S.view==='edit'?'list':S.view==='invEdit'?'inv':['cal','refs','client','clientEdit'].includes(S.view)?'home':S.view}
+function top(){return S.view==='order'||S.view==='edit'?'list':S.view==='invEdit'?'inv':['cal','refs','client','clientEdit','stock','cards','cardEdit'].includes(S.view)?'home':S.view}
 
 const NAV={home:['Головна','<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/>'],list:['Замовлення','<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'],rec:['Записати','<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'],cal:['Календар','<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'],refs:['Довідники','<path d="M4 5h16v14H4z"/><path d="M4 9h16M9 9v10"/>'],money:['Гроші','<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/>'],inv:['Рахунки','<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>']};
 const tabs=()=>({owner:['home','list','rec','inv','money'],manager:['home','list','rec','inv'],store:['home','list','rec','inv'],worker:['rec'],accountant:['inv']})[S.me&&S.me.role]||[];
 // Календар і довідники відкриваються з головної, щоб не перевантажувати нижнє меню.
-const extraViews=()=>({owner:['cal','refs','client','clientEdit'],manager:['cal','refs','client','clientEdit'],store:['cal','client']})[S.me&&S.me.role]||[];
+const extraViews=()=>({owner:['cal','refs','client','clientEdit','stock','cards','cardEdit'],manager:['cal','refs','client','clientEdit','stock'],store:['cal','client','stock']})[S.me&&S.me.role]||[];
 function gate(){
   const m={checking:'<p class="muted">Завантаження…</p>',
     nologin:'<div class="empty"><p><b>Відкрийте облік через Telegram-бота.</b></p><p>Щоб увійти з комп’ютера, напишіть боту команду /web і перейдіть за посиланням, яке він надішле.</p></div>',
@@ -209,10 +209,10 @@ function render(){
   nav.innerHTML=T.map(v=>`<button data-v="${v}" class="${v===top()?'on':''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">${NAV[v][1]}</svg>${NAV[v][0]}</button>`).join('');
   if(S.auth!=='ok'){$('#ttl').textContent='Облік';$('#main').innerHTML=gate();return}
 
-  $('#ttl').textContent={home:'Головна',client:'Клієнт',clientEdit:'Картка клієнта',list:'Замовлення',order:'Замовлення',edit:S.draft&&S.orders[S.draft.id]?'Редагування':'Нове замовлення',rec:'Записати',money:'Гроші',inv:'Рахунки',invEdit:'Рахунок',cal:'Календар',refs:'Довідники'}[S.view];
+  $('#ttl').textContent={home:'Головна',stock:'Склад матеріалів',cards:'Техкарти',cardEdit:'Техкарта',client:'Клієнт',clientEdit:'Картка клієнта',list:'Замовлення',order:'Замовлення',edit:S.draft&&S.orders[S.draft.id]?'Редагування':'Нове замовлення',rec:'Записати',money:'Гроші',inv:'Рахунки',invEdit:'Рахунок',cal:'Календар',refs:'Довідники'}[S.view];
   S.dv=Object.fromEntries(Object.values(S.orders).map(o=>[o.id,derive(o)]));
   const loading=!Object.values(S.ready).every(Boolean);
-  $('#main').innerHTML=banner()+(loading&&S.view!=='edit'?'<p class="muted">Завантаження…</p>':({home:vHome,client:vClient,clientEdit:vClientEdit,list:vList,order:vOrder,edit:vEdit,rec:vRec,money:vMoney,inv:vInv,invEdit:vInvEdit,cal:vCal,refs:vRefs})[S.view]());
+  $('#main').innerHTML=banner()+(loading&&S.view!=='edit'?'<p class="muted">Завантаження…</p>':({home:vHome,stock:vStock,cards:vCards,cardEdit:vCardEdit,client:vClient,clientEdit:vClientEdit,list:vList,order:vOrder,edit:vEdit,rec:vRec,money:vMoney,inv:vInv,invEdit:vInvEdit,cal:vCal,refs:vRefs})[S.view]());
 }
 
 /* ---------- list ---------- */
@@ -393,7 +393,7 @@ function vRec(){
   const o=S.dv[R.orderId],items=o?(o.items||[]):[];
   if(o&&!items.some(i=>i.id===R.itemId))R.itemId=items[0]?.id||'';
   const t=today();if(S.me&&S.me.role==='worker')R.t='make';
-  let h=S.me&&S.me.role==='worker'?'':`<div class="chips" style="padding-bottom:12px"><button class="chip${R.t==='make'?' on':''}" data-a="recT" data-t="make">Виготовлено</button><button class="chip${R.t==='ship'?' on':''}" data-a="recT" data-t="ship">Відвантаження</button>${canSubmit()?`<button class="chip${R.t==='in'?' on':''}" data-a="recT" data-t="in">Прихід комплектів</button>`:''}</div>`;
+  let h=S.me&&S.me.role==='worker'?'':`<div class="chips" style="padding-bottom:12px"><button class="chip${R.t==='make'?' on':''}" data-a="recT" data-t="make">Виготовлено</button><button class="chip${R.t==='ship'?' on':''}" data-a="recT" data-t="ship">Відвантаження</button>${canSubmit()?`<button class="chip${R.t==='in'?' on':''}" data-a="recT" data-t="in">Прихід</button>`:''}</div>`;
   if(R.t==='in')return h+vReceiptForm(R)+vRecent('in')+vKits();
   if(!list.length)return h+`<div class="empty"><p><b>Немає прийнятих замовлень.</b></p><p>Записувати виготовлення і відвантаження можна після того, як замовлення прийнято.</p></div>`;
   h+=`<div class="sec stack">
@@ -437,9 +437,9 @@ async function recPhoto(f){
 async function recSave(){
   const R=S.rec,o=S.dv[R.orderId],fail=t=>{R.msg=`<div class="chk bad">${t}</div>`;render()};
   if(R.t==='in'){
-    if(!R.productId)return fail('Оберіть виріб.');
-    if(!(+R.qty>0))return fail('Вкажіть кількість комплектів.');
-    R.busy=true;try{const d=await saveReceipt(R);Object.assign(R,{qty:'',note:'',invoiceId:'',busy:false,msg:`<div class="chk ok">Записано прихід: ${num(d.qty)} компл. для «${esc(pname(d.productId))}».</div>`});render();toast('Прихід записано')}
+    if(!RV(R))return fail('Оберіть, що прийшло.');
+    if(!(+R.qty>0))return fail('Вкажіть кількість.');
+    R.busy=true;try{const d=await saveReceipt(R);Object.assign(R,{qty:'',sum:'',note:'',busy:false,msg:`<div class="chk ok">Записано прихід: ${esc(rName(d))}, ${qtyF(d.qty)} ${esc(rUnit(d))}.</div>`});render();toast('Прихід записано')}
     catch(er){R.busy=false;fail(esc(errText(er)))}
     return;
   }
@@ -467,6 +467,7 @@ function kits(){
   const byInv={};Object.values(S.receipts||{}).forEach(r=>{if(r.invoiceId)(byInv[r.invoiceId]=byInv[r.invoiceId]||[]).push(r)});
   Object.entries(byInv).forEach(([iid,rs])=>{const inv=S.invoices&&S.invoices[iid];if(!inv||!(+inv.amount>0))return;const tq=rs.reduce((s,r)=>s+(+r.qty||0),0);if(!tq)return;rs.forEach(r=>{const x=g(r.productId);x.cost+=inv.amount*(+r.qty||0)/tq;x.costQty+=+r.qty||0})});
   Object.values(S.dv).filter(o=>ACTIVE.includes(o.base)).forEach(o=>(o.items||[]).forEach(it=>{g(it.productId).need+=Math.max(0,(+it.qty||0)-madeOf(o,it.id))}));
+  Object.keys(k).forEach(id=>{const st=S.stock[kitMat(id)];if(st){k[id].in=(+st.qty||0)+k[id].used;if(st.price!=null){k[id].cost=+st.price;k[id].costQty=1}}});
   return k;
 }
 const kitPrice=x=>x&&x.costQty?x.cost/x.costQty:0;
@@ -477,63 +478,61 @@ function vKits(){
   const own=role()==='owner';
   return`<div class="sec" style="margin-top:16px"><h3>Комплекти деталей на складі</h3><table class="tl"><tr class="muted" style="font-size:12px"><td>Виріб</td><td class="n">Залишок</td><td class="n">Треба під замовлення</td><td class="n">Докупити</td>${own?'<td class="n">Ціна</td>':''}</tr>
   ${ids.map(id=>{const x=k[id],st=x.in-x.used,buy=Math.max(0,x.need-st);return`<tr><td>${esc(pname(id))}</td><td class="n"><b style="${st<0?'color:var(--red)':''}">${num(st)}</b></td><td class="n">${num(x.need)}</td><td class="n">${buy?`<span class="st r6">${num(buy)}</span>`:'<span class="st r4">вистачає</span>'}</td>${own?`<td class="n">${kitPrice(x)?money(kitPrice(x)):'—'}</td>`:''}</tr>`}).join('')}</table>
-  <p class="muted" style="font-size:12px;margin:8px 0 0">Кожен запис «Виготовлено» списує 1 комплект на 1 виріб. Прихід — з рахунку («Товар отримано») або тут, «Прихід комплектів».${own?' Ціна — середня за рахунками, до яких прив’язано прихід.':''}</p></div>`;
+  <p class="muted" style="font-size:12px;margin:8px 0 0">Кожен запис «Виготовлено» списує 1 комплект на 1 виріб. Прихід — з рахунку («Товар отримано») або тут, «Прихід».${own?' Ціна — середня за рахунками, до яких прив’язано прихід.':''}</p></div>`;
 }
 function kitInvoices(){return Object.values(S.invoices||{}).filter(x=>['paid','received'].includes(x.status)).sort((a,b)=>(b.paidAt||0)-(a.paidAt||0)).slice(0,30)}
+const RV=r=>r.materialId?'m:'+r.materialId:r.productId?'p:'+r.productId:'';
+function setRV(r,v){r.materialId=v.startsWith('m:')?v.slice(2):'';r.productId=v.startsWith('p:')?v.slice(2):''}
+const rId=r=>r.materialId||(r.productId?kitMat(r.productId):'');
+const rUnit=r=>r.materialId?matUnit(r.materialId):'компл.';
+const rName=r=>r.materialId?matName(r.materialId):'Комплекти: '+pname(r.productId);
+function rvOpts(cur){
+  const kitIds=new Set(Object.values(S.products).map(p=>kitMat(p.id)));
+  return opt('','Оберіть',cur)+`<optgroup label="Комплекти деталей">${Object.values(S.products).sort((a,b)=>a.name.localeCompare(b.name,'uk')).map(p=>opt('p:'+p.id,p.name,cur)).join('')}</optgroup>`+(Object.keys(S.materials).length?`<optgroup label="Матеріали">${Object.values(S.materials).filter(m=>!kitIds.has(m.id)).sort((a,b)=>a.name.localeCompare(b.name,'uk')).map(m=>opt('m:'+m.id,m.name+', '+(m.unit||'шт'),cur)).join('')}</optgroup>`:'');
+}
 function vReceiptForm(R){
-  const pr=Object.values(S.products).sort((a,b)=>a.name.localeCompare(b.name,'uk'));
-  if(!R.productId&&pr.length===1)R.productId=pr[0].id;
-  const st=R.productId?(()=>{const x=kits()[R.productId];return x?x.in-x.used:0})():null;
+  const id=rId(R),st=id?+((S.stock[id]||{}).qty||0):null,u=rUnit(R),kit=!R.materialId;
   return`<div class="sec stack">
-   <label>Виріб, для якого комплекти<select data-c="productId" data-re="1">${opt('','Оберіть виріб',R.productId||'')}${pr.map(p=>opt(p.id,p.name,R.productId||'')).join('')}</select></label>
-   ${st!==null?`<div class="kpi" style="margin:0"><div><small>Зараз на складі</small><strong>${num(st)} компл.</strong></div><div><small>Після приходу</small><strong>${num(st+(+R.qty||0))} компл.</strong></div></div>`:''}
-   <label>Скільки комплектів прийшло<input type="number" inputmode="numeric" min="1" data-c="qty" value="${esc(R.qty)}" style="font-size:22px;font-weight:600"></label>
+   <label>Що прийшло<select data-c="rv" data-re="1">${rvOpts(RV(R))}</select></label>
+   ${st!==null?`<div class="kpi" style="margin:0"><div><small>Зараз на складі</small><strong>${qtyF(st)} ${esc(u)}</strong></div></div>`:''}
+   <label>Кількість${id?', '+esc(u):''}<input type="number" inputmode="decimal" min="0" step="any" data-c="qty" value="${esc(R.qty)}" style="font-size:22px;font-weight:600"></label>
+   ${S.fin?`<label>Сума за цю позицію, ₴<input type="number" inputmode="decimal" min="0" step="any" data-c="sum" value="${esc(R.sum||'')}" placeholder="Можна не вказувати, якщо в рахунку лише ця позиція"></label>`:''}
    <label>Дата<input type="date" data-c="date" value="${esc(R.date)}"></label>
-   <div><label>Чия фанера</label><div class="chips" style="padding:4px 0 0"><button class="chip${R.ply!=='own'?' on':''}" data-a="recPly" data-k="sub">Субпідрядника</button><button class="chip${R.ply==='own'?' on':''}" data-a="recPly" data-k="own">Наша (давальницька)</button></div></div>
+   ${!kit?'':`<div><label>Чия фанера</label><div class="chips" style="padding:4px 0 0"><button class="chip${R.ply!=='own'?' on':''}" data-a="recPly" data-k="sub">Субпідрядника</button><button class="chip${R.ply==='own'?' on':''}" data-a="recPly" data-k="own">Наша (давальницька)</button></div></div>`}
    <label>За рахунком<select data-c="invoiceId">${opt('','Без рахунку',R.invoiceId||'')}${kitInvoices().map(x=>opt(x.id,(x.supplier||'—')+' · '+money(x.amount)+(x.paidDate?' · '+fmtD(x.paidDate):''),R.invoiceId||'')).join('')}</select></label>
    <label>Коментар<input data-c="note" value="${esc(R.note)}" placeholder="Необов’язково"></label>
    <div id="msg">${R.msg}</div><button class="btn p full" data-a="recSave" style="min-height:52px">Записати прихід</button></div>`;
 }
 async function saveReceipt(d){
-  const doc={id:uid(),productId:d.productId,qty:Math.round(+d.qty),date:d.date||today(),ply:d.ply==='own'?'own':'sub',invoiceId:d.invoiceId||'',supplier:(S.invoices&&S.invoices[d.invoiceId]||{}).supplier||'',note:String(d.note||'').trim(),createdAt:Date.now()};
+  const doc={id:uid(),productId:d.productId||'',materialId:d.materialId||'',qty:d.materialId?+d.qty:Math.round(+d.qty),sum:+d.sum>0?+d.sum:'',date:d.date||today(),ply:d.materialId?'':d.ply==='own'?'own':'sub',invoiceId:d.invoiceId||'',supplier:(S.invoices&&S.invoices[d.invoiceId]||{}).supplier||'',note:String(d.note||'').trim(),createdAt:Date.now()};
   await put('receipts',doc);return doc;
 }
 function invReceipts(id){return Object.values(S.receipts||{}).filter(r=>r.invoiceId===id)}
 function vRecvForm(x){
-  const pr=Object.values(S.products).sort((a,b)=>a.name.localeCompare(b.name,'uk')),f=S.rcv[x.id]||(S.rcv[x.id]={productId:pr.length===1?pr[0].id:'',qty:'',ply:'sub'});
+  const pr=Object.values(S.products).sort((a,b)=>a.name.localeCompare(b.name,'uk')),f=S.rcv[x.id]||(S.rcv[x.id]={productId:'',materialId:'',qty:'',sum:'',ply:'sub'});
   const done=x.status==='received';
   return`<div class="line stack"><b style="font-size:14px">Що прийшло за рахунком</b>
-   <label>Виріб (комплекти деталей)<select data-r2="${esc(x.id)}" data-k="productId">${opt('','Оберіть виріб',f.productId)}${pr.map(p=>opt(p.id,p.name,f.productId)).join('')}</select></label>
-   <label>Кількість комплектів<input type="number" inputmode="numeric" min="1" data-r2="${esc(x.id)}" data-k="qty" value="${esc(f.qty)}"></label>
-   <div class="chips" style="padding:0"><button class="chip${f.ply!=='own'?' on':''}" data-a="rcvPly" data-id="${esc(x.id)}" data-k="sub">Фанера субпідрядника</button><button class="chip${f.ply==='own'?' on':''}" data-a="rcvPly" data-id="${esc(x.id)}" data-k="own">Наша фанера</button></div>
+   <label>Що саме<select data-r2="${esc(x.id)}" data-k="rv">${rvOpts(RV(f))}</select></label>
+   <div class="grid2"><label>Кількість<input type="number" inputmode="decimal" min="0" step="any" data-r2="${esc(x.id)}" data-k="qty" value="${esc(f.qty)}"></label>${S.fin?`<label>Сума за позицію, ₴<input type="number" inputmode="decimal" min="0" step="any" data-r2="${esc(x.id)}" data-k="sum" value="${esc(f.sum)}" placeholder="Якщо позицій кілька"></label>`:''}</div>
+   ${f.materialId?'':`<div class="chips" style="padding:0"><button class="chip${f.ply!=='own'?' on':''}" data-a="rcvPly" data-id="${esc(x.id)}" data-k="sub">Фанера субпідрядника</button><button class="chip${f.ply==='own'?' on':''}" data-a="rcvPly" data-id="${esc(x.id)}" data-k="own">Наша фанера</button></div>`}
    <div id="rmsg-${esc(x.id)}"></div>
    <div class="row"><button class="btn p" data-a="rcvSave" data-id="${esc(x.id)}">${done?'Записати прихід':'Записати прихід і «Отримано»'}</button>${done?'':`<button class="btn g" data-a="invAct" data-act="received" data-id="${esc(x.id)}">Отримано без кількості</button>`}<button class="btn g" data-a="ui" data-k="rc${esc(x.id)}">Сховати</button></div></div>`;
 }
 async function rcvSave(id){
   const f=S.rcv[id],x=S.invoices[id],m=$('#rmsg-'+id);
-  if(!f.productId){m.innerHTML='<div class="chk bad">Оберіть виріб.</div>';return}
+  if(!RV(f)){m.innerHTML='<div class="chk bad">Оберіть, що прийшло.</div>';return}
   if(!(+f.qty>0)){m.innerHTML='<div class="chk bad">Вкажіть кількість.</div>';return}
   try{await saveReceipt({...f,invoiceId:id,date:today()});
     if(x.status==='paid'){const r=await api('invAct',{id,act:'received'});S.invoices={...S.invoices,[id]:r.doc}}
     delete S.rcv[id];S.ui={};toast('Прихід записано');render()}
   catch(er){m.innerHTML=`<div class="chk bad">${esc(er.detail||errText(er))}</div>`}
 }
-function vOrderMoney(o,t){
-  if(role()!=='owner')return'';
-  const inv=Object.values(S.invoices||{}).filter(x=>x.orderId===o.id&&x.status!=='rejected');
-  const cost=inv.reduce((s,x)=>s+(+x.amount||0),0),paid=inv.filter(x=>['paid','received'].includes(x.status)).reduce((s,x)=>s+(+x.amount||0),0);
-  const k=kits();let est=0,estOk=true;(o.items||[]).forEach(it=>{const p=kitPrice(k[it.productId]);if(p)est+=p*(+it.qty||0);else estOk=false});
-  const mg=t.sum-cost,pct=t.sum?Math.round(mg/t.sum*100):0,mg2=t.sum-est;
-  return`<div class="sec"><h3>Гроші замовлення <span class="muted" style="font-weight:400;font-size:12px">· бачите лише ви</span></h3>
-  <div class="kpi" style="margin-top:0"><div><small>Сума замовлення</small><strong>${money(t.sum)}</strong></div><div><small>Витрати за рахунками</small><strong>${money(cost)}</strong></div><div><small>Маржа до праці</small><strong style="${mg<0?'color:var(--red)':''}">${money(mg)}</strong></div><div><small>Маржа, %</small><strong>${pct}%</strong></div></div>
-  <p class="muted" style="font-size:13px;margin:0">Рахунків прив’язано: ${inv.length}, з них оплачено на ${money(paid)}.${est&&estOk?` За середньою ціною комплектів витрати на все замовлення ≈ ${money(est)}, маржа ≈ ${money(mg2)}.`:''} Праця (зарплата) і накладні сюди ще не входять.</p></div>`;
-}
 
 /* ---------- recent records: fix or delete ---------- */
 const RCOL={make:'production',ship:'shipments',in:'receipts'};
 const canFix=x=>S.fin||(S.me&&x.author===S.me.tg_id&&Date.now()-(x.createdAt||0)<864e5);
 function recentLabel(t,x){
-  if(t==='in')return esc(pname(x.productId))+(x.ply==='own'?' · наша фанера':'')+(x.supplier?' · '+esc(x.supplier):'');
+  if(t==='in')return esc(rName(x))+(x.ply==='own'?' · наша фанера':'')+(x.supplier?' · '+esc(x.supplier):'');
   const o=S.dv[x.orderId];return o?'№ '+esc(o.number)+' · '+esc(cname(o.clientId))+((o.items||[]).length>1?' · '+esc(iname(o,x.itemId)):''):'Замовлення видалено';
 }
 function vRecent(t){
@@ -543,21 +542,21 @@ function vRecent(t){
   const u=S.ui;
   return`<div class="sec" style="margin-top:16px"><h3>Останні записи</h3>${list.map(x=>{
     const ed=u['e'+x.id],f=S.fix[x.id];
-    let row=`<div class="ref"><div><div><b>${num(x.qty)} ${t==='in'?'компл.':'шт'}</b> · ${fmtD(x.date)}</div><div class="muted" style="font-size:13px">${recentLabel(t,x)}${x.ttn?' · ТТН '+esc(x.ttn):''}${x.authorName?' · '+esc(x.authorName):''}</div></div>`;
+    let row=`<div class="ref"><div><div><b>${t==='in'?qtyF(x.qty)+' '+esc(rUnit(x)):num(x.qty)+' шт'}</b> · ${fmtD(x.date)}</div><div class="muted" style="font-size:13px">${recentLabel(t,x)}${x.ttn?' · ТТН '+esc(x.ttn):''}${x.authorName?' · '+esc(x.authorName):''}</div></div>`;
     if(canFix(x)&&!ed)row+=u['d'+x.id]?`<div class="row"><button class="btn d" data-a="recDel" data-c="${col}" data-id="${esc(x.id)}">Видалити</button><button class="btn g" data-a="ui" data-k="d${esc(x.id)}">Ні</button></div>`:`<div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn g" data-a="fixOpen" data-c="${col}" data-id="${esc(x.id)}">Змінити</button><button class="x" data-a="ui" data-k="d${esc(x.id)}" aria-label="Видалити запис">×</button></div>`;
     row+='</div>';
     if(ed&&f)row+=`<div class="stack" style="padding:0 0 12px"><div class="grid2"><label>Кількість<input type="number" inputmode="numeric" min="1" data-fx="${esc(x.id)}" data-k="qty" value="${esc(f.qty)}"></label><label>Дата<input type="date" data-fx="${esc(x.id)}" data-k="date" value="${esc(f.date)}"></label></div>
       ${t==='ship'?`<label>Номер ТТН<input data-fx="${esc(x.id)}" data-k="ttn" value="${esc(f.ttn||'')}"></label>`:''}
-      ${t==='in'?`<div class="chips" style="padding:0"><button class="chip${f.ply!=='own'?' on':''}" data-a="fixPly" data-id="${esc(x.id)}" data-k="sub">Фанера субпідрядника</button><button class="chip${f.ply==='own'?' on':''}" data-a="fixPly" data-id="${esc(x.id)}" data-k="own">Наша фанера</button></div>`:''}
+      ${t==='in'&&own()?`<label>Сума за позицію, ₴<input type="number" inputmode="decimal" min="0" step="any" data-fx="${esc(x.id)}" data-k="sum" value="${esc(f.sum)}"></label>`:''}${t==='in'&&!x.materialId?`<div class="chips" style="padding:0"><button class="chip${f.ply!=='own'?' on':''}" data-a="fixPly" data-id="${esc(x.id)}" data-k="sub">Фанера субпідрядника</button><button class="chip${f.ply==='own'?' on':''}" data-a="fixPly" data-id="${esc(x.id)}" data-k="own">Наша фанера</button></div>`:''}
       <div id="fmsg-${esc(x.id)}"></div><div class="row"><button class="btn p" data-a="fixSave" data-c="${col}" data-id="${esc(x.id)}">Зберегти</button><button class="btn g" data-a="fixClose" data-id="${esc(x.id)}">Скасувати</button></div></div>`;
     return row}).join('')}
   <p class="muted" style="font-size:12px;margin:8px 0 0">${S.fin?'Ви можете змінити або видалити будь-який запис.':'Свій запис можна виправити або видалити протягом доби. Пізніше — через власника.'}</p></div>`;
 }
 async function fixSave(col,id){
   const x=S[col][id],f=S.fix[id],m=$('#fmsg-'+id),fail=t=>{m.innerHTML=`<div class="chk bad">${t}</div>`};
-  const q=Math.round(+f.qty);if(!(q>0))return fail('Вкажіть кількість.');if(!f.date)return fail('Вкажіть дату.');
+  const q=x.materialId?+f.qty:Math.round(+f.qty);if(!(q>0))return fail('Вкажіть кількість.');if(!f.date)return fail('Вкажіть дату.');
   if(col==='shipments'){const o=S.dv[x.orderId],it=o&&(o.items||[]).find(i=>i.id===x.itemId);if(it){const other=shipOf(o,it.id)-(+x.qty||0);if(other+q>+it.qty)return fail(`Забагато: замовлено ${num(it.qty)}, інші відвантаження ${num(other)}.`)}}
-  const doc={...x,qty:q,date:f.date};if(col==='shipments')doc.ttn=String(f.ttn||'').trim();if(col==='receipts')doc.ply=f.ply==='own'?'own':'sub';
+  const doc={...x,qty:q,date:f.date};if(col==='shipments')doc.ttn=String(f.ttn||'').trim();if(col==='receipts'){if(!x.materialId)doc.ply=f.ply==='own'?'own':'sub';if(own())doc.sum=+f.sum>0?+f.sum:''}
   try{await put(col,doc);delete S.fix[id];S.ui={};toast('Запис виправлено');render()}catch(er){fail(esc(errText(er)))}
 }
 
@@ -701,7 +700,7 @@ function vHome(){
   }
   const k=Object.keys(S.receipts||{}).length?kits():{},buy=Object.keys(k).filter(id=>S.products[id]&&k[id].need-(k[id].in-k[id].used)>0);
   if(buy.length&&role()!=='worker')h+=`<div class="sec"><h3>Комплекти: треба докупити</h3>${buy.map(id=>{const x=k[id],st=x.in-x.used;return`<div class="ref"><div><div>${esc(pname(id))}</div><div class="muted" style="font-size:13px">на складі ${num(st)}, треба під замовлення ${num(x.need)}</div></div><span class="st r6">${num(x.need-st)}</span></div>`}).join('')}</div>`;
-  h+=`<div class="row" style="margin-top:4px">${T.includes('list')?'<button class="btn" data-a="go" data-v="cal">Календар</button>':''}${S.fin?'<button class="btn" data-a="go" data-v="refs">Довідники і працівники</button>':''}</div>`;
+  h+=`<div class="row" style="margin-top:4px">${T.includes('list')?'<button class="btn" data-a="go" data-v="stock">Склад матеріалів</button>':''}${own?'<button class="btn" data-a="go" data-v="cards">Техкарти</button>':''}${T.includes('list')?'<button class="btn" data-a="go" data-v="cal">Календар</button>':''}${S.fin?'<button class="btn" data-a="go" data-v="refs">Довідники і працівники</button>':''}</div>`;
   return h;
 }
 
@@ -786,6 +785,188 @@ async function cSave(){
   catch(er){m.innerHTML=`<div class="chk bad">${esc(errText(er))}</div>`}
 }
 
+/* ---------- stock, tech cards, cost ---------- */
+const UNITS=['шт','м','м²','м³','кг','г','л','мл','лист','компл.','пара','уп.'];
+const own=()=>role()==='owner';
+const price2=n=>n==null?'—':(+n).toLocaleString('uk-UA',{minimumFractionDigits:2,maximumFractionDigits:Math.abs(n)<1?4:2})+' ₴';
+const qtyF=n=>(+(+n||0).toFixed(3)).toLocaleString('uk-UA',{maximumFractionDigits:3});
+function setStock(x){if(!x)return;S.stock=Object.fromEntries((x.stock||[]).map(r=>[r.id,r]));S.costs=x.costs||{}}
+const matName=id=>S.materials[id]?S.materials[id].name:String(id||'').startsWith('kit:')?'Комплект: '+pname(String(id).slice(4)):'Матеріал видалено';
+const matUnit=id=>S.materials[id]?(S.materials[id].unit||'шт'):'компл.';
+const matPrice=id=>{const s=S.stock[id];return s&&s.price!=null?+s.price:null};
+function cardAt(pid,d){
+  const a=Object.values(S.cards).filter(c=>c.productId===pid).sort((x,y)=>(x.from||'')<(y.from||'')?-1:1);
+  return a.filter(c=>(c.from||'')<=d).at(-1)||a[0]||null;
+}
+const kitMat=pid=>{const c=cardAt(pid,today()),l=c&&(c.lines||[]).find(l=>S.materials[l.materialId]&&S.materials[l.materialId].kind==='kit');return l?l.materialId:'kit:'+pid};
+function needs(){
+  const n={};
+  Object.values(S.dv).filter(o=>ACTIVE.includes(o.base)).forEach(o=>(o.items||[]).forEach(it=>{
+    const left=Math.max(0,(+it.qty||0)-madeOf(o,it.id));if(!left)return;
+    const c=cardAt(it.productId,today());
+    (c?c.lines||[]:[{materialId:'kit:'+it.productId,qty:1}]).forEach(l=>{n[l.materialId]=(n[l.materialId]||0)+left*(+l.qty||0)});
+  }));
+  return n;
+}
+const taxPct=()=>mset().taxes.reduce((s,t)=>s+(+t.rate||0),0);
+/* Собівартість 1 шт за техкартою і поточними цінами. price — ціна продажу, від неї рахується праця у %. */
+function cardCost(c,price){
+  let mat=0,miss=0;const lines=(c.lines||[]).map(l=>{const p=matPrice(l.materialId),v=p==null?0:p*(+l.qty||0);if(p==null)miss++;mat+=v;return{...l,price:p,sum:v}});
+  const labor=(+c.labor||0)+(+price||0)*(+c.laborPct||0)/100,other=+c.other||0;
+  return{lines,mat,miss,labor,other,total:mat+labor+other};
+}
+function salePrice(pid){
+  const it=Object.values(S.orders).filter(o=>o.status!=='cancelled').sort((a,b)=>(b.date||'')<(a.date||'')?-1:1).flatMap(o=>o.items||[]).find(i=>i.productId===pid&&+i.price>0);
+  return it?+it.price:+(S.products[pid]||{}).price||0;
+}
+const pctS=(a,b)=>b?(Math.round(a/b*1000)/10).toLocaleString('uk-UA')+'%':'—';
+function vStock(){
+  const n=needs(),ids=[...new Set([...Object.keys(S.materials),...Object.keys(S.stock),...Object.keys(n)])].filter(id=>S.materials[id]||(S.stock[id]&&+S.stock[id].qty)||n[id]).sort((a,b)=>matName(a).localeCompare(matName(b),'uk'));
+  const qty=id=>+((S.stock[id]||{}).qty||0),val=ids.reduce((s,id)=>s+Math.max(0,qty(id))*(matPrice(id)||0),0);
+  let h=`<button class="btn g" data-a="go" data-v="home" style="padding-left:0">← Головна</button>`;
+  if(S.sdraft)h+=vStockForm();else if(S.matd)h+=vMatForm();
+  else h+=`<div class="row" style="margin-bottom:12px"><button class="btn p" data-a="stIn" style="flex:1 1 100%">+ Прихід</button><button class="btn" data-a="stNew" data-k="count" style="flex:1 1 auto">Інвентаризація</button><button class="btn" data-a="stNew" data-k="scrap" style="flex:1 1 auto">Брак, списання</button></div>`;
+  if(own()&&ids.length)h+=`<div class="kpi" style="margin-top:0"><div><small>Матеріалів на складі на суму</small><strong>${money(val)}</strong></div><div><small>Позицій докупити</small><strong>${ids.filter(id=>(n[id]||0)>qty(id)).length}</strong></div></div>`;
+  h+=`<div class="sec"><div class="row" style="justify-content:space-between"><h3>Залишки · ${ids.length}</h3>${own()?'<button class="btn g" data-a="matNew" style="padding-right:0">+ Матеріал</button>':''}</div>
+  ${ids.length?ids.map(id=>{const m=S.materials[id],q=qty(id),nd=n[id]||0,buy=Math.max(0,nd-q),low=m&&+m.min>0&&q<+m.min,u=matUnit(id),op=S.matOpen===id;
+    return`<div class="ref" data-a="matOpen" data-id="${esc(id)}" style="cursor:pointer"><div><div>${esc(matName(id))}</div><div class="muted" style="font-size:13px">${nd?'під замовлення треба '+qtyF(nd)+' '+esc(u):'під замовлення не треба'}${own()&&matPrice(id)!=null?' · '+price2(matPrice(id))+'/'+esc(u):''}</div></div><div style="text-align:right;flex:none"><b style="white-space:nowrap${q<0?';color:var(--red)':''}">${qtyF(q)} ${esc(u)}</b>${buy>0?`<div><span class="st r6">докупити ${qtyF(buy)}</span></div>`:low?'<div><span class="st r2">менше мінімуму</span></div>':''}</div></div>
+    ${op?`<div class="chk" style="background:var(--bg2);margin:0 0 10px">${q<0?'<div style="color:var(--red);margin-bottom:6px">Мінус означає, що прихід або початковий залишок ще не внесено.</div>':''}${S.moves?(S.moves.length?S.moves.map(v=>`<div class="meta" style="color:var(--ink);padding:3px 0"><span>${fmtD(v.date)} · ${{in:'Прихід',make:'Виготовлення',scrap:'Брак, списання',count:'Інвентаризація'}[v.kind]||''}</span><b style="color:${v.qty<0?'var(--red)':'var(--grn)'}">${v.qty>0?'+':''}${qtyF(v.qty)}</b></div>`).join(''):'Руху ще не було.'):'Завантаження…'}${own()&&m?`<div class="row" style="margin-top:8px"><button class="btn" data-a="matEdit" data-id="${esc(id)}">Змінити матеріал</button></div>`:''}</div>`:''}`}).join(''):`<p class="muted" style="margin:8px 0 0">Матеріалів ще немає.${own()?' Додайте по одному або вставте норми списком у «Техкартах».':''}</p>`}</div>`;
+  const docs=Object.values(S.stockdocs).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,15);
+  if(docs.length)h+=`<div class="sec"><h3>Інвентаризації і списання</h3>${docs.map(x=>`<div class="ref"><div><div>${x.kind==='count'?'Пораховано':'Списано'} <b>${qtyF(x.qty)} ${esc(matUnit(x.materialId))}</b> · ${esc(matName(x.materialId))}</div><div class="muted" style="font-size:13px">${[fmtD(x.date),esc(x.authorName||''),esc(x.note||'')].filter(Boolean).join(' · ')}</div></div>${canFix(x)?(S.ui['d'+x.id]?`<button class="btn d" data-a="recDel" data-c="stockdocs" data-id="${esc(x.id)}">Видалити</button>`:`<button class="x" data-a="ui" data-k="d${esc(x.id)}" aria-label="Видалити запис">×</button>`):''}</div>`).join('')}</div>`;
+  return h;
+}
+const matOpts=cur=>Object.values(S.materials).sort((a,b)=>a.name.localeCompare(b.name,'uk')).map(m=>opt(m.id,m.name+', '+(m.unit||'шт'),cur)).join('');
+function vStockForm(){
+  const d=S.sdraft,c=d.kind==='count';
+  return`<div class="sec stack" style="border-color:var(--acc)"><h3>${c?'Інвентаризація':'Брак або списання'}</h3>
+   <label>Матеріал<select data-sd="materialId" data-re="1">${opt('','Оберіть матеріал',d.materialId)}${matOpts(d.materialId)}</select></label>
+   ${d.materialId?`<p class="muted" style="margin:0;font-size:14px">За обліком зараз: ${qtyF((S.stock[d.materialId]||{}).qty)} ${esc(matUnit(d.materialId))}</p>`:''}
+   <div class="grid2"><label>${c?'Скільки є насправді':'Скільки списати'}<input type="number" inputmode="decimal" min="0" step="any" data-sd="qty" value="${esc(d.qty)}" style="font-size:20px;font-weight:600"></label><label>Дата<input type="date" data-sd="date" value="${esc(d.date)}"></label></div>
+   <label>${c?'Коментар':'Причина'}<input data-sd="note" value="${esc(d.note)}" placeholder="${c?'Необов’язково':'Наприклад: брак, тріснув комплект'}"></label>
+   ${c?'<p class="muted" style="margin:0;font-size:12px">Враховується все, що записано раніше. Виготовлення, внесене після інвентаризації, спишеться вже з нового залишку. Так само вносьте й початкові залишки.</p>':''}
+   <div id="smsg"></div><div class="row"><button class="btn p" data-a="stSave">Записати</button><button class="btn g" data-a="stCancel">Скасувати</button></div></div>`;
+}
+async function stSave(){
+  const d=S.sdraft,fail=t=>{$('#smsg').innerHTML=`<div class="chk bad">${t}</div>`},q=+d.qty;
+  if(!d.materialId)return fail('Оберіть матеріал.');
+  if(d.qty===''||!(d.kind==='count'?q>=0:q>0))return fail('Вкажіть кількість.');
+  if(!d.date)return fail('Вкажіть дату.');
+  if(d.kind==='scrap'&&!String(d.note).trim())return fail('Вкажіть причину списання.');
+  try{await put('stockdocs',{id:d.id,kind:d.kind,materialId:d.materialId,qty:q,date:d.date,note:String(d.note).trim(),createdAt:Date.now()});S.sdraft=null;S.moves=null;S.matOpen=null;toast('Записано');render()}catch(er){fail(esc(errText(er)))}
+}
+function vMatForm(){
+  const d=S.matd,used=Object.values(S.cards).some(c=>(c.lines||[]).some(l=>l.materialId===d.id))||Object.values(S.receipts).some(r=>r.materialId===d.id)||Object.values(S.stockdocs).some(r=>r.materialId===d.id);
+  return`<div class="sec stack" style="border-color:var(--acc)"><h3>${S.materials[d.id]?'Матеріал':'Новий матеріал'}</h3>
+   <label>Назва<input data-md="name" value="${esc(d.name)}" placeholder="Наприклад: Скоби"></label>
+   <div class="grid2"><label>Одиниця<select data-md="unit">${[...new Set([d.unit,...UNITS])].filter(Boolean).map(u=>opt(u,u,d.unit)).join('')}</select></label><label>Вид<select data-md="kind">${opt('','Матеріал',d.kind||'')}${opt('kit','Комплект деталей',d.kind||'')}</select></label></div>
+   <div class="grid2"><label>Стартова ціна, ₴ за одиницю<input type="number" inputmode="decimal" min="0" step="any" data-md="startPrice" value="${esc(d.startPrice??'')}"></label><label>Мінімальний залишок<input type="number" inputmode="decimal" min="0" step="any" data-md="min" value="${esc(d.min??'')}"></label></div>
+   <p class="muted" style="margin:0;font-size:12px">Стартова ціна діє до першого приходу з сумою. Далі ціна береться з приходів, від їхньої дати.</p>
+   <div id="matmsg"></div><div class="row"><button class="btn p" data-a="matSave">Зберегти</button><button class="btn g" data-a="matCancel">Скасувати</button>${S.materials[d.id]&&!used?`<button class="btn g" data-a="matDel" style="color:var(--red);margin-left:auto">Видалити</button>`:''}</div></div>`;
+}
+async function matSave(){
+  const d=S.matd,fail=t=>{$('#matmsg').innerHTML=`<div class="chk bad">${t}</div>`},nm=String(d.name||'').trim();
+  if(!nm)return fail('Вкажіть назву.');
+  if(Object.values(S.materials).some(m=>m.id!==d.id&&m.name.toLowerCase()===nm.toLowerCase()))return fail('Такий матеріал уже є.');
+  try{await put('materials',{id:d.id,name:nm,unit:d.unit||'шт',kind:d.kind||'',startPrice:+d.startPrice||0,min:+d.min||0});S.matd=null;toast('Збережено');render()}catch(er){fail(esc(errText(er)))}
+}
+/* tech cards */
+function vCards(){
+  if(S.cimp)return vImport();
+  const pr=Object.values(S.products).sort((a,b)=>a.name.localeCompare(b.name,'uk')),t=today();
+  let h=`<button class="btn g" data-a="go" data-v="home" style="padding-left:0">← Головна</button><div class="row" style="margin-bottom:12px"><button class="btn" data-a="impOpen">Вставити норми списком</button></div>`;
+  if(!pr.length)return h+'<div class="empty">Виробів ще немає. Додайте виріб у довідниках або вставте норми списком.</div>';
+  return h+pr.map(p=>{
+    const c=cardAt(p.id,t),vers=Object.values(S.cards).filter(x=>x.productId===p.id).sort((a,b)=>(b.from||'')<(a.from||'')?-1:1),sp=salePrice(p.id);
+    if(!c)return`<div class="sec"><div class="row" style="justify-content:space-between"><h3>${esc(p.name)}</h3><button class="btn g" data-a="cardNew" data-id="${esc(p.id)}" style="padding-right:0">+ Техкарта</button></div><p class="muted" style="margin:0;font-size:14px">Без техкарти списується лише 1 комплект деталей на виріб.</p></div>`;
+    const k=cardCost(c,sp),tax=sp*taxPct()/100,mg=sp-k.total-tax;
+    return`<div class="sec"><div class="row" style="justify-content:space-between"><h3>${esc(p.name)}</h3>${c.test?'<span class="st r2">тестова</span>':''}</div>
+    <div class="kpi" style="margin-top:0"><div><small>Собівартість 1 шт</small><strong>${price2(k.total)}</strong></div><div><small>Маржа 1 шт</small><strong style="${sp&&mg<0?'color:var(--red)':''}">${sp?price2(mg):'—'}</strong></div></div>
+    <table class="tl">${k.lines.map(l=>`<tr><td>${esc(matName(l.materialId))}<div class="muted" style="font-size:12px">${qtyF(l.qty)} ${esc(matUnit(l.materialId))} × ${price2(l.price)}</div></td><td class="n">${l.price==null?'<span class="st r6">немає ціни</span>':price2(l.sum)}</td></tr>`).join('')}
+    <tr><td><b>Матеріали</b></td><td class="n"><b>${price2(k.mat)}</b></td></tr>
+    <tr><td>Праця${+c.laborPct?` · ${esc(c.laborPct)}% від ціни`:''}</td><td class="n">${price2(k.labor)}</td></tr>
+    ${k.other?`<tr><td>Інші витрати</td><td class="n">${price2(k.other)}</td></tr>`:''}
+    ${sp?`<tr><td>Податки · ${esc(taxPct())}% від ціни</td><td class="n">${price2(tax)}</td></tr><tr><td>Ціна продажу</td><td class="n">${price2(sp)}</td></tr><tr><td><b>Маржа</b></td><td class="n"><b>${price2(mg)} · ${pctS(mg,sp)}</b></td></tr>`:''}</table>
+    ${k.miss?'<div class="chk warn">Не для всіх матеріалів є ціна, тому собівартість занижена.</div>':''}${c.note?`<p class="muted" style="font-size:13px;margin:8px 0 0">${esc(c.note)}</p>`:''}
+    <p class="muted" style="font-size:12px;margin:8px 0 0">Діє з ${fmtD(c.from)}${vers.length>1?' · версій: '+vers.length:''}</p>
+    <div class="row" style="margin-top:8px"><button class="btn" data-a="cardEdit" data-id="${esc(c.id)}">Виправити</button><button class="btn" data-a="cardVer" data-id="${esc(c.id)}">Нова версія з дати</button></div>
+    ${vers.length>1?`<details class="line"><summary>Усі версії</summary>${vers.map(v=>`<div class="ref"><div>з ${fmtD(v.from)}${v.id===c.id?' · діє зараз':''}</div><button class="btn g" data-a="cardEdit" data-id="${esc(v.id)}">Відкрити</button></div>`).join('')}</details>`:''}</div>`}).join('');
+}
+function vCardEdit(){
+  const d=S.cardd,sp=salePrice(d.productId),k=cardCost(d,sp);
+  return`<button class="btn g" data-a="cardCancel" style="padding-left:0">← Скасувати</button>
+  <div class="sec stack"><h3>${esc(pname(d.productId))}</h3><label>Діє з дати<input type="date" data-cd="from" value="${esc(d.from)}"></label>
+   <p class="muted" style="margin:0;font-size:12px">Зміна норм перерахує склад і собівартість усього, що виготовлено за цією версією. Якщо норми змінилися від певного дня, створіть нову версію.</p></div>
+  <div class="sec"><h3>Матеріали на 1 виріб</h3>${d.lines.map((l,i)=>`<div class="it" style="grid-template-columns:minmax(0,1fr) 96px 44px;margin-bottom:8px"><label>${i?'':'Матеріал'}<select data-cl="${i}" data-k="materialId" aria-label="Матеріал">${opt('','Оберіть',l.materialId)}${matOpts(l.materialId)}</select></label><label>${i?'':'Норма'}<input type="number" inputmode="decimal" min="0" step="any" data-cl="${i}" data-k="qty" value="${esc(l.qty)}" aria-label="Норма"></label><button class="x" data-a="clDel" data-n="${i}" aria-label="Прибрати матеріал">×</button></div>`).join('')}
+   <button class="btn g" data-a="clAdd" style="padding-left:0">+ Матеріал</button></div>
+  <div class="sec stack"><h3>Праця та інше на 1 виріб</h3><div class="grid2"><label>Праця, ₴<input type="number" inputmode="decimal" min="0" step="any" data-cd="labor" value="${esc(d.labor??'')}"></label><label>Праця, % від ціни продажу<input type="number" inputmode="decimal" min="0" step="any" data-cd="laborPct" value="${esc(d.laborPct??'')}"></label></div>
+   <label>Інші витрати, ₴ (оренда, доставка, електроенергія)<input type="number" inputmode="decimal" min="0" step="any" data-cd="other" value="${esc(d.other??'')}"></label></div>
+  <div class="sec stack"><label style="display:flex;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" data-cd="test" style="width:22px;min-height:22px"${d.test?' checked':''}>Тестова: норми ще не перевірені</label><label>Примітка<input data-cd="note" value="${esc(d.note||'')}"></label></div>
+  <div class="chk ok" id="cardsum">Собівартість 1 шт: ${price2(k.total)}</div><div id="cardmsg"></div>
+  <div class="row" style="margin-top:10px"><button class="btn p" data-a="cardSave" style="flex:1;min-height:52px">Зберегти</button>${S.cards[d.id]?(S.ui.cdel?'<button class="btn d" data-a="cardDel">Так, видалити</button>':'<button class="btn g" data-a="ui" data-k="cdel" style="color:var(--red)">Видалити</button>'):''}</div>`;
+}
+async function cardSave(){
+  const d=S.cardd,fail=t=>{$('#cardmsg').innerHTML=`<div class="chk bad">${t}</div>`},ls=d.lines.filter(l=>l.materialId||+l.qty);
+  if(!d.from)return fail('Вкажіть дату, з якої діє техкарта.');
+  if(!ls.length)return fail('Додайте хоча б один матеріал.');
+  if(ls.some(l=>!l.materialId||!(+l.qty>0)))return fail('У кожному рядку потрібні матеріал і норма.');
+  if(new Set(ls.map(l=>l.materialId)).size!==ls.length)return fail('Один матеріал указано двічі.');
+  if(Object.values(S.cards).some(c=>c.id!==d.id&&c.productId===d.productId&&c.from===d.from))return fail('Версія з цією датою вже є.');
+  try{await put('cards',{id:d.id,productId:d.productId,from:d.from,lines:ls.map(l=>({materialId:l.materialId,qty:+l.qty})),labor:+d.labor||0,laborPct:+d.laborPct||0,other:+d.other||0,test:!!d.test,note:String(d.note||'').trim()});S.cardd=null;S.view='cards';S.ui={};toast('Техкарту збережено');render();window.scrollTo(0,0)}catch(er){fail(esc(errText(er)))}
+}
+/* import: Виріб; Матеріал; Одиниця; Норма; Ціна */
+function parseImp(txt){
+  const nn=v=>{const x=String(v||'').replace(/[\s\u00a0]/g,'').replace(',','.');return x===''?null:isNaN(+x)?NaN:+x},rows=[],bad=[];
+  String(txt).split(/\r?\n/).forEach((ln,i)=>{if(!ln.trim())return;const c=ln.split(ln.includes('\t')?'\t':';').map(x=>x.trim());
+    const q=nn(c[3]),p=nn(c[4]);if(i===0&&Number.isNaN(q))return;
+    if(c.length<4||!c[0]||!c[1]||!(q>0)||Number.isNaN(p))bad.push(ln.trim());else rows.push({prod:c[0],mat:c[1],unit:c[2]||'шт',qty:q,price:p})});
+  return{rows,bad};
+}
+function vImport(){
+  const d=S.cimp,pr=Object.values(S.products).sort((a,b)=>a.name.localeCompare(b.name,'uk'));
+  let h=`<button class="btn g" data-a="impClose" style="padding-left:0">← Техкарти</button><div class="sec stack"><h3>Норми списком</h3><p class="muted" style="margin:0;font-size:14px">Один рядок — один матеріал: виріб; матеріал; одиниця; норма на 1 шт; ціна.</p><textarea data-im="txt" style="min-height:160px;font-size:14px" placeholder="Ящик 1; Скоби; шт; 40; 0,07">${esc(d.txt)}</textarea><button class="btn${d.rows?'':' p'}" data-a="impParse">Перевірити</button>${d.bad&&d.bad.length?`<div class="chk bad">Не розпізнано рядків: ${d.bad.length}<br>${d.bad.slice(0,5).map(esc).join('<br>')}</div>`:''}</div>`;
+  if(d.rows&&d.rows.length){
+    const names=[...new Set(d.rows.map(r=>r.prod))];
+    h+=names.map((nm,i)=>{const rs=d.rows.filter(r=>r.prod===nm),sum=rs.reduce((s,r)=>s+r.qty*(r.price||0),0);
+      return`<div class="sec stack"><h3>${esc(nm)}</h3><label>Записати для виробу<select data-ip="${i}">${opt('','Не записувати',d.map[nm])}${pr.map(p=>opt(p.id,p.name+(Object.values(S.cards).some(c=>c.productId===p.id)?' (техкарта вже є)':''),d.map[nm])).join('')}${opt('__new','+ Створити новий виріб',d.map[nm])}</select></label><div class="meta" style="color:var(--ink)"><span>Матеріалів: ${rs.length}</span><b>${price2(sum)}</b></div></div>`}).join('')
+    +`<div class="sec stack"><div class="grid2"><label>Діє з дати<input type="date" data-im="from" value="${esc(d.from)}"></label><label>Праця, % від ціни<input type="number" inputmode="decimal" min="0" step="any" data-im="laborPct" value="${esc(d.laborPct)}"></label></div><p class="muted" style="margin:0;font-size:12px">Техкарти запишуться як тестові. Наявні матеріали зі своїми цінами не зміняться.</p><div id="impmsg"></div><button class="btn p full" data-a="impSave">Записати техкарти</button></div>`;
+  }
+  return h;
+}
+async function impSave(){
+  const d=S.cimp,fail=t=>{$('#impmsg').innerHTML=`<div class="chk bad">${t}</div>`},names=[...new Set(d.rows.map(r=>r.prod))].filter(n=>d.map[n]);
+  if(!names.length)return fail('Оберіть, для якого виробу записати.');
+  if(!d.from)return fail('Вкажіть дату.');
+  const tg=names.map(n=>d.map[n]).filter(x=>x!=='__new');if(new Set(tg).size!==tg.length)return fail('Один виріб обрано двічі.');
+  if(tg.some(id=>Object.values(S.cards).some(c=>c.productId===id&&c.from===d.from)))return fail('Для цього виробу вже є техкарта з такою датою. Виправте її або оберіть іншу дату.');
+  for(const n of names){const ms=d.rows.filter(r=>r.prod===n).map(r=>r.mat.toLowerCase());if(new Set(ms).size!==ms.length)return fail(`У «${esc(n)}» матеріал указано двічі.`)}
+  try{
+    const find=n=>Object.values(S.materials).find(m=>m.name.toLowerCase()===n.toLowerCase());
+    for(const r of d.rows.filter(r=>names.includes(r.prod)))if(!find(r.mat))await put('materials',{id:uid(),name:r.mat,unit:r.unit,kind:/^комплект/i.test(r.mat)?'kit':'',startPrice:r.price||0,min:0});
+    for(const n of names){
+      let pid=d.map[n];if(pid==='__new'){const p={id:uid(),name:n,unit:'шт',price:0};await put('products',p);pid=p.id;d.map[n]=pid}
+      await put('cards',{id:uid(),productId:pid,from:d.from,lines:d.rows.filter(r=>r.prod===n).map(r=>({materialId:find(r.mat).id,qty:r.qty})),labor:0,laborPct:+d.laborPct||0,other:0,test:true,note:'Норми зі старої таблиці, перевірити'});
+    }
+    S.cimp=null;toast('Техкарти записано');render();window.scrollTo(0,0);
+  }catch(er){fail(esc(errText(er))+' Записане збережено: натисніть ще раз, щоб завершити.')}
+}
+/* order: plan vs fact */
+function vOrderMoney(o,t){
+  if(!own())return'';
+  const tx=taxPct()/100,direct=Object.values(S.invoices).filter(x=>x.orderId===o.id&&x.status!=='rejected'&&['delivery','other'].includes(x.category)).reduce((s,x)=>s+(+x.amount||0),0);
+  const P={rev:0,mat:0,lab:0},F={rev:0,mat:0,lab:0};let noCard=0,miss=0,test=0;
+  (o.items||[]).forEach(it=>{const q=+it.qty||0,pr=+it.price||0,c=cardAt(it.productId,today()),k=c?cardCost(c,pr):null;
+    if(!c)noCard++;else{if(k.miss)miss++;if(c.test)test++}
+    P.rev+=q*pr;P.mat+=q*(k?k.mat:matPrice('kit:'+it.productId)||0);P.lab+=q*(k?k.labor+k.other:0);
+    o.pr.filter(x=>x.itemId===it.id).forEach(x=>{const m=+x.qty||0,cc=S.costs[x.id],cd=cardAt(it.productId,x.date),kk=cd?cardCost(cd,pr):null;F.rev+=m*pr;F.mat+=cc?+cc.m:0;if(cc&&cc.miss)miss++;F.lab+=m*(kk?kk.labor+kk.other:0)})});
+  const col=(a,dir)=>{const tax=a.rev*tx,mg=a.rev-a.mat-a.lab-tax-dir;return{...a,tax,dir,mg}},p=col(P,direct),f=col(F,P.rev?direct*F.rev/P.rev:0);
+  const row=(l,k,b)=>`<tr><td>${b?'<b>'+l+'</b>':l}</td><td class="n">${b?'<b>':''}${money(p[k])}${b?'</b>':''}</td><td class="n">${b?'<b>':''}${money(f[k])}${b?'</b>':''}</td></tr>`;
+  return`<div class="sec"><h3>Собівартість і маржа <span class="muted" style="font-weight:400;font-size:12px">· бачите лише ви</span></h3>
+  <div class="kpi" style="margin-top:0"><div><small>Маржа, план</small><strong style="${p.mg<0?'color:var(--red)':''}">${money(p.mg)}</strong></div><div><small>Від суми замовлення</small><strong>${pctS(p.mg,p.rev)}</strong></div></div>
+  <table class="tl"><tr class="muted" style="font-size:12px"><td></td><td class="n">Усе замовлення</td><td class="n">Виготовлено ${num(o.made)}</td></tr>${row('Сума продажу','rev')}${row('Матеріали','mat')}${row('Праця та інше','lab')}${row('Податки','tax')}${direct?row('Доставка та інші рахунки','dir'):''}${row('Маржа','mg',1)}</table>
+  ${noCard?'<div class="chk warn">Для частини виробів немає техкарти: враховано лише комплект деталей.</div>':''}${miss?'<div class="chk warn">Не для всіх матеріалів є ціна, маржа завищена.</div>':''}${test?'<div class="chk warn">Розрахунок за тестовими нормами.</div>':''}
+  <p class="muted" style="font-size:12px;margin:8px 0 0">План — за поточними цінами. Факт — за цінами на день виготовлення. Рахунки за матеріали сюди напряму не додаються, бо вже враховані через списання.</p></div>`;
+}
+
 /* ---------- invoices ---------- */
 const IST={new:['На погодженні','s2'],sent:['Передано бухгалтеру','s1'],paid:['Оплачено','s4'],received:['Товар отримано','s5'],rejected:['Відхилено','s6']};
 const ICAT={kits:'Комплекти деталей (субпідряд)',materials:'Матеріали',boxes:'Покупні вироби, коробки',cutting:'Порізка, субпідряд',fittings:'Фурнітура, комплектуючі',delivery:'Доставка',other:'Інше'};
@@ -803,7 +984,7 @@ function invCard(x){
   if(x.status==='sent'&&canPay())a+=`<button class="btn p" data-a="invAct" data-act="paid" data-id="${esc(x.id)}">Оплачено</button>`;
   const rcs=invReceipts(x.id);
   if(x.status==='paid'&&(own||canApprove()||role()==='store')&&!u['rc'+x.id])a+=`<button class="btn p" data-a="ui" data-k="rc${esc(x.id)}">Товар отримано…</button>`;
-  if(x.status==='received'&&!rcs.length&&canSubmit()&&!u['rc'+x.id])a+=`<button class="btn" data-a="ui" data-k="rc${esc(x.id)}">+ Що прийшло</button>`;
+  if(x.status==='received'&&canSubmit()&&!u['rc'+x.id])a+=`<button class="btn" data-a="ui" data-k="rc${esc(x.id)}">+ Що прийшло</button>`;
   if(x.status==='rejected'&&canApprove())a+=`<button class="btn" data-a="invAct" data-act="reopen" data-id="${esc(x.id)}">Повернути на погодження</button>`;
   if(canApprove()||(own&&x.status==='new'))a+=`<button class="btn" data-a="invEdit" data-id="${esc(x.id)}">Змінити</button>`;
   if(['new','sent'].includes(x.status)&&canApprove())a+=`<button class="btn g" data-a="ui" data-k="rj${esc(x.id)}" style="color:var(--red)">Відхилити…</button>`;
@@ -816,7 +997,7 @@ function invCard(x){
     ${x.status==='rejected'&&x.rejectReason?`<div class="chk bad">Причина: ${esc(x.rejectReason)}</div>`:''}
     ${!(+x.amount>0)&&x.status==='new'?'<div class="chk warn">Не вказана сума: натисніть «Змінити».</div>':''}
     ${u['rj'+x.id]?`<div class="line"><label>Причина відхилення<input id="rj-${esc(x.id)}" placeholder="Наприклад: дорого, шукаємо іншого постачальника"></label><div class="row" style="margin-top:8px"><button class="btn d" data-a="invAct" data-act="reject" data-id="${esc(x.id)}">Відхилити рахунок</button><button class="btn g" data-a="ui" data-k="rj${esc(x.id)}">Ні</button></div></div>`:''}
-    ${rcs.length?`<div class="chk ok">Прийшло: ${rcs.map(r=>esc(pname(r.productId))+' — '+num(r.qty)+' компл.'+(r.ply==='own'?' (наша фанера)':'')).join('; ')}</div>`:''}
+    ${rcs.length?`<div class="chk ok">Прийшло: ${rcs.map(r=>esc(rName(r))+' — '+qtyF(r.qty)+' '+esc(rUnit(r))+(r.ply==='own'?' (наша фанера)':'')).join('; ')}</div>`:''}
     ${u['rc'+x.id]?vRecvForm(x):''}
     ${a?`<div class="row" style="margin-top:10px">${a}</div>`:''}
   </div>`;
@@ -941,13 +1122,35 @@ function vRefs(){
 }
 
 /* ---------- events ---------- */
-$('#nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(S.view==='edit'&&!leave())return;S.view=b.dataset.v;S.refEdit=null;S.draft=null;S.mdraft=null;S.bdraft=null;S.msd=null;S.ui={};if(S.view==='rec'&&!S.rec)recInit();render();window.scrollTo(0,0)});
+$('#nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(S.view==='edit'&&!leave())return;S.view=b.dataset.v;S.refEdit=null;S.draft=null;S.mdraft=null;S.bdraft=null;S.msd=null;S.cardd=null;S.cimp=null;S.sdraft=null;S.matd=null;S.ui={};if(S.view==='rec'&&!S.rec)recInit();render();window.scrollTo(0,0)});
 function leave(){S.draft=null;return true}
 const M=$('#main');
 M.addEventListener('click',async e=>{
   const a=e.target.closest('[data-a]');if(!a)return;const k=a.dataset;const d=S.draft;
   try{switch(k.a){
     case'retry':start();break;
+    case'stIn':recInit('in');S.view='rec';render();window.scrollTo(0,0);break;
+    case'stNew':S.sdraft={id:uid(),kind:k.k,materialId:S.materials[S.matOpen]?S.matOpen:'',qty:'',date:today(),note:''};render();window.scrollTo(0,0);break;
+    case'stCancel':S.sdraft=null;render();break;
+    case'stSave':a.disabled=true;await stSave();a.disabled=false;break;
+    case'matOpen':{if(S.matOpen===k.id){S.matOpen=null;render();break}S.matOpen=k.id;S.moves=null;render();const id=k.id;try{const r=await api('moves',{id});if(S.matOpen===id){S.moves=r.moves||[];if(!S.sdraft&&!S.matd&&S.view==='stock')render()}}catch(er){toast(errText(er))}break}
+    case'matNew':S.matd={id:uid(),name:'',unit:'шт',kind:''};render();window.scrollTo(0,0);break;
+    case'matEdit':S.matd={...S.materials[k.id]};render();window.scrollTo(0,0);break;
+    case'matCancel':S.matd=null;render();break;
+    case'matSave':a.disabled=true;await matSave();a.disabled=false;break;
+    case'matDel':await del('materials',S.matd.id);S.matd=null;S.matOpen=null;toast('Матеріал видалено');render();break;
+    case'cardNew':S.cardd={id:uid(),productId:k.id,from:today(),lines:[{materialId:'',qty:''}],test:true};S.view='cardEdit';S.ui={};render();window.scrollTo(0,0);break;
+    case'cardEdit':S.cardd=JSON.parse(JSON.stringify(S.cards[k.id]));S.view='cardEdit';S.ui={};render();window.scrollTo(0,0);break;
+    case'cardVer':S.cardd={...JSON.parse(JSON.stringify(S.cards[k.id])),id:uid(),from:today()};S.view='cardEdit';S.ui={};render();window.scrollTo(0,0);break;
+    case'cardCancel':S.cardd=null;S.view='cards';S.ui={};render();break;
+    case'cardSave':a.disabled=true;await cardSave();a.disabled=false;break;
+    case'cardDel':await del('cards',S.cardd.id);S.cardd=null;S.view='cards';S.ui={};toast('Техкарту видалено');render();break;
+    case'clAdd':S.cardd.lines.push({materialId:'',qty:''});render();break;
+    case'clDel':S.cardd.lines.splice(+k.n,1);render();break;
+    case'impOpen':S.cimp={txt:'',from:today(),laborPct:'',map:{}};render();window.scrollTo(0,0);break;
+    case'impClose':S.cimp=null;render();break;
+    case'impParse':{const r=parseImp(S.cimp.txt);Object.assign(S.cimp,r);const ps=Object.values(S.products);r.rows.forEach(x=>{if(S.cimp.map[x.prod]===undefined){const f=ps.find(p=>p.name.toLowerCase()===x.prod.toLowerCase());S.cimp.map[x.prod]=f?f.id:''}});render();break}
+    case'impSave':a.disabled=true;await impSave();a.disabled=false;break;
     case'mtAdd':S.msd.taxes.push({id:uid(),name:'',rate:'',comment:''});render();break;
     case'mtDel':S.msd.taxes.splice(+k.n,1);render();break;
     case'cOpen':S.cid=k.id;S.view='client';render();window.scrollTo(0,0);break;
@@ -971,7 +1174,7 @@ M.addEventListener('click',async e=>{
     case'bCancel':S.bdraft=null;render();break;
     case'bSave':a.disabled=true;await bSave();break;
     case'payNew':S.mdraft=mNew('in',{orderId:k.id,category:'client',amount:k.n&&+k.n>0?k.n:''});render();break;
-    case'fixOpen':{const x=S[k.c][k.id];S.fix[k.id]={qty:x.qty,date:x.date,ttn:x.ttn||'',ply:x.ply||'sub'};S.ui={['e'+k.id]:true};render();break}
+    case'fixOpen':{const x=S[k.c][k.id];S.fix[k.id]={qty:x.qty,date:x.date,ttn:x.ttn||'',ply:x.ply||'sub',sum:x.sum||''};S.ui={['e'+k.id]:true};render();break}
     case'fixClose':delete S.fix[k.id];S.ui={};render();break;
     case'fixPly':S.fix[k.id].ply=k.k;render();break;
     case'fixSave':a.disabled=true;await fixSave(k.c,k.id);break;
@@ -1043,11 +1246,16 @@ function onField(e){
     else if(el.dataset.cc!==undefined){const i=+el.dataset.cc;if(el.dataset.k==='main'&&val)S.cdraft.contacts.forEach((p,j)=>p.main=j===i);else S.cdraft.contacts[i][el.dataset.k]=val;if(el.dataset.k==='main'&&e.type==='change')render()}
     else S.cdraft.addresses[+el.dataset.ca][el.dataset.k]=val;
     return}
+  if(el.dataset.sd!==undefined&&S.sdraft){S.sdraft[el.dataset.sd]=v;if(e.type==='change'&&el.dataset.re)render();return}
+  if(el.dataset.md!==undefined&&S.matd){S.matd[el.dataset.md]=v;return}
+  if(S.cardd&&(el.dataset.cd!==undefined||el.dataset.cl!==undefined)){if(el.dataset.cd!==undefined)S.cardd[el.dataset.cd]=el.type==='checkbox'?el.checked:v;else S.cardd.lines[+el.dataset.cl][el.dataset.k]=v;$('#cardsum').textContent='Собівартість 1 шт: '+price2(cardCost(S.cardd,salePrice(S.cardd.productId)).total);return}
+  if(S.cimp&&el.dataset.im!==undefined){S.cimp[el.dataset.im]=v;return}
+  if(S.cimp&&el.dataset.ip!==undefined){S.cimp.map[[...new Set(S.cimp.rows.map(r=>r.prod))][+el.dataset.ip]]=v;return}
   if(el.dataset.fx!==undefined){const f=S.fix[el.dataset.fx];if(f)f[el.dataset.k]=v;return}
-  if(el.dataset.r2!==undefined){const f=S.rcv[el.dataset.r2];if(f)f[el.dataset.k]=v;return}
+  if(el.dataset.r2!==undefined){const f=S.rcv[el.dataset.r2];if(f){if(el.dataset.k==='rv'){setRV(f,v);if(e.type==='change')render()}else f[el.dataset.k]=v}return}
   if(el.dataset.v!==undefined&&S.idraft){S.idraft[el.dataset.v]=v;return}
   if(el.id==='ph'){if(e.type==='change')recPhoto(el.files[0]);return}
-  if(el.dataset.c!==undefined&&S.rec){S.rec[el.dataset.c]=v;if(el.dataset.c==='qty')S.rec.over=false;if(e.type==='change'&&el.dataset.re){S.rec.msg='';render()}return}
+  if(el.dataset.c!==undefined&&S.rec){if(el.dataset.c==='rv')setRV(S.rec,v);else S.rec[el.dataset.c]=v;if(el.dataset.c==='qty')S.rec.over=false;if(e.type==='change'&&el.dataset.re){S.rec.msg='';render()}return}
   if(!d)return;
   if(el.dataset.f!==undefined){d[el.dataset.f]=v;if(el.dataset.f==='clientId'){const c=S.clients[v],cp=c&&c.payment;if(cp){if(d.payment.prepayPct===''&&cp.prepayPct!==''&&cp.prepayPct!==undefined)d.payment.prepayPct=cp.prepayPct;if(d.payment.deferDays===''&&cp.deferDays!==''&&cp.deferDays!==undefined)d.payment.deferDays=cp.deferDays}}}
   else if(el.dataset.p!==undefined)d.payment[el.dataset.p]=v;
