@@ -34,6 +34,7 @@ const WRITE: Record<Col, string[]> = {
   cards: ["owner"],
   stockdocs: ["owner", "manager", "store"],
 };
+const AUTO_BACKUP: boolean = false;
 const ACTIVE = ["owner", "manager", "store", "worker", "accountant"];
 
 type Who = { tg_id: number; name: string; role: string };
@@ -181,9 +182,11 @@ Deno.serve(async (req) => {
     switch (body.action) {
       case "load": {
         const out = await load(w);
-        // Копія йде у фоні, щоб не затримувати відкриття застосунку.
-        const job = weeklyBackup().catch((e) => console.error("backup", e));
-        (globalThis as any).EdgeRuntime?.waitUntil?.(job);
+        // Щотижнева копія вимкнена на час тестування (рішення власника 21.12). Увімкнути: AUTO_BACKUP = true.
+        if (AUTO_BACKUP) {
+          const job = weeklyBackup().catch((e) => console.error("backup", e));
+          (globalThis as any).EdgeRuntime?.waitUntil?.(job);
+        }
         return json(out);
       }
 
