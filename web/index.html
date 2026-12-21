@@ -565,7 +565,9 @@ async function fixSave(col,id){
 const WAL={bank:'Рахунок',cash:'Каса'};
 const MIN={client:'Оплата клієнта',loan:'Внесок, позика',other_in:'Інше надходження'};
 const MOUT={tax:'Податки',salary:'Зарплата',cash_exp:'Витрати готівкою',commission:'Комісія за готівку',rent:'Оренда, комуналка',owner_out:'Виплата власникам',other_out:'Інша витрата'};
-const mset=()=>Object.assign({bank:'',cash:'',date:'',tax:6},(S.settings||{}).money||{});
+const mset=()=>{const st=Object.assign({bank:'',cash:'',date:''},(S.settings||{}).money||{});
+  if(!Array.isArray(st.taxes))st.taxes=st.tax!==undefined?[{id:'t0',name:'Податки',rate:+st.tax||0,comment:''}]:[{id:'t1',name:'Єдиний податок',rate:5,comment:'3 група, 5% від доходу'},{id:'t2',name:'Військовий збір',rate:1,comment:''}];
+  return st};
 function ledger(){
   const st=mset(),from=st.date||'0000-00-00',rows=[];
   Object.values(S.money||{}).forEach(m=>{if(m.date>=from)rows.push({...m,src:'m'})});
@@ -573,13 +575,15 @@ function ledger(){
   return rows.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.createdAt||0)-(a.createdAt||0));
 }
 function balances(){
-  const st=mset();let bank=+st.bank||0,cash=+st.cash||0,inc=0,tax=0;
+  const st=mset();let bank=+st.bank||0,cash=+st.cash||0,inc=0;const paid={};
+  const first=st.taxes[0]&&st.taxes[0].id;
   ledger().forEach(r=>{const a=+r.amount||0;
     if(r.kind==='in'){if(r.wallet==='cash')cash+=a;else bank+=a;if(r.category==='client')inc+=a}
-    else if(r.kind==='out'){if(r.wallet==='cash')cash-=a;else bank-=a;if(r.category==='tax')tax+=a}
+    else if(r.kind==='out'){if(r.wallet==='cash')cash-=a;else bank-=a;if(r.category==='tax'){const t=st.taxes.some(x=>x.id===r.taxId)?r.taxId:first;paid[t]=(paid[t]||0)+a}}
     else if(r.kind==='transfer'){if(r.wallet==='bank'){bank-=a;cash+=a}else{cash-=a;bank+=a}}});
-  const reserve=Math.max(0,inc*(+st.tax||0)/100-tax);
-  return{bank,cash,reserve,free:bank+cash-reserve};
+  const lines=st.taxes.map(t=>{const acc=inc*(+t.rate||0)/100,p=paid[t.id]||0;return{...t,acc,paid:p,left:Math.max(0,acc-p)}});
+  const reserve=lines.reduce((s,l)=>s+l.left,0);
+  return{bank,cash,reserve,free:bank+cash-reserve,lines,inc};
 }
 function orderPay(o){
   const billed=Object.values(S.billing||{}).filter(b=>b.orderId===o.id).reduce((s,b)=>s+(+b.amount||0),0);
@@ -587,7 +591,7 @@ function orderPay(o){
   const shippedSum=(o.items||[]).reduce((s,it)=>s+shipOf(o,it.id)*(+it.price||0),0);
   return{billed,paid,shippedSum,debt:billed-paid};
 }
-const mLabel=r=>r.kind==='transfer'?(r.wallet==='bank'?'Рахунок → каса':'Каса → рахунок'):r.category==='supplier'?'Рахунок постачальника':(MIN[r.category]||MOUT[r.category]||'');
+const mLabel=r=>r.category==='tax'&&r.taxId?'Податки · '+((mset().taxes.find(t=>t.id===r.taxId)||{}).name||''):r.kind==='transfer'?(r.wallet==='bank'?'Рахунок → каса':'Каса → рахунок'):r.category==='supplier'?'Рахунок постачальника':(MIN[r.category]||MOUT[r.category]||'');
 function mNew(kind,extra){return{id:uid(),kind,date:today(),amount:'',wallet:'bank',category:kind==='in'?'client':kind==='out'?'cash_exp':'',orderId:'',note:'',...(extra||{})}}
 function vMoneyForm(){
   const d=S.mdraft,orders=Object.values(S.dv).filter(o=>!['draft','cancelled'].includes(o.status));
@@ -595,6 +599,7 @@ function vMoneyForm(){
   return`<div class="sec stack" style="border-color:var(--acc)"><h3>${d.kind==='in'?'Надходження':d.kind==='out'?'Витрата':'Переказ між рахунком і касою'}${S.money&&S.money[d.id]?' · виправлення':''}</h3>
    <div class="grid2"><label>Сума, ₴<input data-m="amount" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(d.amount)}" style="font-size:20px;font-weight:600"></label><label>Дата<input data-m="date" type="date" value="${esc(d.date)}"></label></div>
    ${d.kind==='transfer'?`<label>Напрям<select data-m="wallet">${opt('bank','З рахунку в касу',d.wallet)}${opt('cash','З каси на рахунок',d.wallet)}</select></label>`:`<div class="grid2"><label>${d.kind==='in'?'Куди':'Звідки'}<select data-m="wallet">${Object.entries(WAL).map(([k,l])=>opt(k,l,d.wallet)).join('')}</select></label><label>Стаття<select data-m="category" data-mre="1">${Object.entries(cats).map(([k,l])=>opt(k,l,d.category)).join('')}</select></label></div>`}
+   ${d.kind==='out'&&d.category==='tax'?`<label>Який податок<select data-m="taxId">${mset().taxes.map(t=>opt(t.id,t.name+' · '+t.rate+'%',d.taxId||mset().taxes[0].id)).join('')}</select></label>`:''}
    ${d.kind!=='transfer'&&(d.category==='client'||d.kind==='out')?`<label>Замовлення${d.category==='client'?'':' (необов’язково)'}<select data-m="orderId">${opt('',d.category==='client'?'Оберіть замовлення':'Без замовлення',d.orderId)}${orders.map(o=>opt(o.id,'№ '+o.number+' · '+cname(o.clientId),d.orderId)).join('')}</select></label>`:''}
    <label>Коментар<input data-m="note" value="${esc(d.note)}" placeholder="Необов’язково"></label>
    <div id="mmsg"></div><div class="row"><button class="btn p" data-a="mSave">Зберегти</button><button class="btn g" data-a="mCancel">Скасувати</button></div></div>`;
@@ -603,14 +608,14 @@ async function mSave(){
   const d=S.mdraft,m=$('#mmsg'),fail=t=>{m.innerHTML=`<div class="chk bad">${t}</div>`};
   if(!(+d.amount>0))return fail('Вкажіть суму.');if(!d.date)return fail('Вкажіть дату.');
   if(d.kind==='in'&&d.category==='client'&&!d.orderId)return fail('Оберіть замовлення, за яке оплата.');
-  try{await put('money',{...d,amount:Math.round(+d.amount*100)/100,orderId:d.kind==='transfer'?'':d.orderId,createdAt:d.createdAt||Date.now()});S.mdraft=null;toast('Збережено');render()}
+  try{await put('money',{...d,taxId:d.kind==='out'&&d.category==='tax'?(d.taxId||mset().taxes[0]?.id||''):'',amount:Math.round(+d.amount*100)/100,orderId:d.kind==='transfer'?'':d.orderId,createdAt:d.createdAt||Date.now()});S.mdraft=null;toast('Збережено');render()}
   catch(er){fail(esc(errText(er)))}
 }
 function vMoney(){
   const st=mset();
   if(!st.date||S.ui.mset)return vMoneySettings(st);
   const b=balances(),u=S.ui;
-  let h=`<div class="kpi" style="margin-top:0"><div><small>На рахунку</small><strong>${money(b.bank)}</strong></div><div><small>У касі</small><strong>${money(b.cash)}</strong></div><div><small>Резерв податків ${esc(st.tax)}%</small><strong>${money(b.reserve)}</strong></div><div><small>Вільні гроші</small><strong style="${b.free<0?'color:var(--red)':''}">${money(b.free)}</strong></div></div>`;
+  let h=`<div class="kpi" style="margin-top:0"><div><small>На рахунку</small><strong>${money(b.bank)}</strong></div><div><small>У касі</small><strong>${money(b.cash)}</strong></div><div><small>Резерв податків</small><strong>${money(b.reserve)}</strong></div><div><small>Вільні гроші</small><strong style="${b.free<0?'color:var(--red)':''}">${money(b.free)}</strong></div></div>`;
   h+=S.mdraft?vMoneyForm():`<div class="row" style="margin-bottom:12px"><button class="btn p" data-a="mNew" data-k="in" style="flex:1">+ Надходження</button><button class="btn" data-a="mNew" data-k="out" style="flex:1">− Витрата</button><button class="btn" data-a="mNew" data-k="transfer" aria-label="Переказ між рахунком і касою">⇄</button></div>`;
   const debts=Object.values(S.dv).filter(o=>!['draft','cancelled'].includes(o.status)).map(o=>({o,p:orderPay(o)})).filter(x=>x.p.billed||x.p.paid||x.p.shippedSum);
   if(debts.length){
@@ -618,28 +623,32 @@ function vMoney(){
     h+=`<div class="sec"><h3>Розрахунки з клієнтами · борг ${money(tot)}</h3><div class="scroll"><table class="tl"><tr class="muted" style="font-size:12px"><td>Замовлення</td><td class="n">Відвантажено</td><td class="n">Виставлено</td><td class="n">Оплачено</td><td class="n">Борг</td></tr>${debts.map(({o,p})=>`<tr data-a="open" data-id="${esc(o.id)}" style="cursor:pointer"><td>№ ${esc(o.number)}<div class="muted" style="font-size:12px">${esc(cname(o.clientId))}</div></td><td class="n">${money(p.shippedSum)}</td><td class="n">${money(p.billed)}</td><td class="n">${money(p.paid)}</td><td class="n"><b style="${p.debt>0?'color:var(--red)':''}">${money(p.debt)}</b></td></tr>`).join('')}</table></div>
     <p class="muted" style="font-size:12px;margin:8px 0 0">Борг = виставлено бухгалтером − оплачено. Рахунок клієнту і оплату вносьте в картці замовлення або тут «+ Надходження».</p></div>`;
   }
+  h+=`<div class="sec"><div class="row" style="justify-content:space-between"><h3>Резерв податків · ${money(b.reserve)}</h3><button class="btn g" data-a="ui" data-k="mset" style="padding-right:0">Змінити ›</button></div>
+   <table class="tl"><tr class="muted" style="font-size:12px"><td>Стаття</td><td class="n">Нараховано</td><td class="n">Сплачено</td><td class="n">У резерві</td></tr>${b.lines.map(l=>`<tr><td>${esc(l.name||'—')} · ${esc(l.rate)}%${l.comment?`<div class="muted" style="font-size:12px">${esc(l.comment)}</div>`:''}</td><td class="n">${money(l.acc)}</td><td class="n">${money(l.paid)}</td><td class="n"><b>${money(l.left)}</b></td></tr>`).join('')}</table>
+   <p class="muted" style="font-size:12px;margin:8px 0 0">Нараховується з оплат клієнтів від дати залишків (${money(b.inc)}). Сплату вносьте витратою «Податки» з вибором статті.</p></div>`;
   const m=S.monM||today().slice(0,7),[y,mo]=m.split('-').map(Number),rows=ledger().filter(r=>r.date.slice(0,7)===m);
   const lb=new Date(y,mo-1,1).toLocaleDateString('uk-UA',{month:'long'})+' '+y,inS=rows.filter(r=>r.kind==='in').reduce((s,r)=>s+(+r.amount||0),0),outS=rows.filter(r=>r.kind==='out').reduce((s,r)=>s+(+r.amount||0),0);
   h+=`<div class="sec"><div class="row" style="justify-content:space-between"><button class="x" data-a="monM" data-k="-1" aria-label="Попередній місяць">‹</button><h3>Рух коштів · ${esc(lb[0].toUpperCase()+lb.slice(1))}</h3><button class="x" data-a="monM" data-k="1" aria-label="Наступний місяць">›</button></div>
   <div class="meta" style="margin:8px 0;color:var(--ink)"><span>Надійшло <b style="color:var(--grn)">${money(inS)}</b></span><span>Витрачено <b style="color:var(--red)">${money(outS)}</b></span></div>
   ${rows.length?rows.map(r=>{const o=r.orderId&&S.dv[r.orderId];const sign=r.kind==='in'?'+':r.kind==='out'?'−':'';return`<div class="ref"><div><div>${esc(mLabel(r))}${o?' · № '+esc(o.number):''}</div><div class="muted" style="font-size:13px">${fmtD(r.date)} · ${r.kind==='transfer'?'':esc(WAL[r.wallet]||'')}${r.note?' · '+esc(r.note):''}</div></div><div class="row" style="gap:4px;flex-wrap:nowrap"><b style="white-space:nowrap;color:${r.kind==='in'?'var(--grn)':r.kind==='out'?'var(--red)':'var(--ink)'}">${sign}${money(r.amount)}</b>${r.src==='m'?(u['md'+r.id]?`<button class="btn d" data-a="recDel" data-c="money" data-id="${esc(r.id)}">Видалити</button>`:`<button class="btn g" data-a="mEdit" data-id="${esc(r.id)}">Змінити</button><button class="x" data-a="ui" data-k="md${esc(r.id)}" aria-label="Видалити">×</button>`):''}</div></div>`}).join(''):'<p class="muted" style="margin:0">Руху за місяць немає.</p>'}
   <p class="muted" style="font-size:12px;margin:8px 0 0">Оплачені рахунки постачальників списуються з рахунку автоматично, за датою оплати.</p></div>
-  <button class="btn g" data-a="ui" data-k="mset">Стартові залишки і ставка податків</button>`;
+  <button class="btn g" data-a="ui" data-k="mset">Стартові залишки і резерв податків</button>`;
   return h;
 }
 function vMoneySettings(st){
-  const d=S.msd||(S.msd={...st,date:st.date||today()});
+  const d=S.msd||(S.msd={...st,date:st.date||today(),taxes:JSON.parse(JSON.stringify(st.taxes))});
   return`<div class="sec stack"><h3>${st.date?'Стартові залишки':'Почніть із залишків'}</h3>
    <p class="muted" style="margin:0;font-size:14px">Вкажіть, скільки грошей було на рахунку і в касі на певну дату. Від неї система рахує рух коштів. Оплачені раніше цієї дати рахунки не враховуються.</p>
    <label>Дата залишків<input type="date" data-ms="date" value="${esc(d.date)}"></label>
    <div class="grid2"><label>На рахунку, ₴<input type="number" inputmode="decimal" step="0.01" data-ms="bank" value="${esc(d.bank)}"></label><label>У касі, ₴<input type="number" inputmode="decimal" step="0.01" data-ms="cash" value="${esc(d.cash)}"></label></div>
-   <label>Резерв податків з оплат клієнтів, %<input type="number" inputmode="decimal" step="0.1" min="0" data-ms="tax" value="${esc(d.tax)}"></label>
-   <p class="muted" style="margin:0;font-size:12px">Наприклад, 6% = єдиний податок 5% + військовий збір 1%. Сплачені податки (витрата «Податки») зменшують резерв.</p>
+   <div><b style="font-size:14px">Резерв податків, % від оплат клієнтів</b><p class="muted" style="margin:2px 0 6px;font-size:12px">Кожен рядок — окрема стаття резерву зі своїм відсотком і коментарем.</p>
+   ${d.taxes.map((t,i)=>`<div class="sec" style="padding:10px;margin-bottom:8px"><div class="it" style="grid-template-columns:minmax(0,1fr) 90px 44px"><label>Назва<input data-mt="${i}" data-k="name" value="${esc(t.name||'')}" placeholder="Наприклад: Єдиний податок"></label><label>%<input type="number" inputmode="decimal" step="0.1" min="0" data-mt="${i}" data-k="rate" value="${esc(t.rate)}"></label><button class="x" data-a="mtDel" data-n="${i}" aria-label="Видалити статтю">×</button></div><label style="margin-top:6px">Коментар<input data-mt="${i}" data-k="comment" value="${esc(t.comment||'')}" placeholder="Для чого, коли сплачувати, примітка"></label></div>`).join('')}
+   <button class="btn g" data-a="mtAdd" style="padding-left:0">+ Стаття резерву</button></div>
    <div id="msmsg"></div><div class="row"><button class="btn p" data-a="msSave">Зберегти</button>${st.date?'<button class="btn g" data-a="ui" data-k="mset">Скасувати</button>':''}</div></div>`;
 }
 async function msSave(){
   const d=S.msd;if(!d.date){$('#msmsg').innerHTML='<div class="chk bad">Вкажіть дату.</div>';return}
-  try{await put('settings',{id:'money',bank:+d.bank||0,cash:+d.cash||0,date:d.date,tax:+d.tax||0});S.settings={...S.settings,money:S.settings.money};S.msd=null;S.ui={};toast('Збережено');render()}
+  try{await put('settings',{id:'money',bank:+d.bank||0,cash:+d.cash||0,date:d.date,taxes:d.taxes.filter(t=>String(t.name||'').trim()||+t.rate).map(t=>({id:t.id||uid(),name:String(t.name||'').trim(),rate:+t.rate||0,comment:String(t.comment||'').trim()}))});S.settings={...S.settings,money:S.settings.money};S.msd=null;S.ui={};toast('Збережено');render()}
   catch(er){$('#msmsg').innerHTML=`<div class="chk bad">${esc(errText(er))}</div>`}
 }
 function vOrderBilling(o){
@@ -939,6 +948,8 @@ M.addEventListener('click',async e=>{
   const a=e.target.closest('[data-a]');if(!a)return;const k=a.dataset;const d=S.draft;
   try{switch(k.a){
     case'retry':start();break;
+    case'mtAdd':S.msd.taxes.push({id:uid(),name:'',rate:'',comment:''});render();break;
+    case'mtDel':S.msd.taxes.splice(+k.n,1);render();break;
     case'cOpen':S.cid=k.id;S.view='client';render();window.scrollTo(0,0);break;
     case'cNew':S.cdraft=clientNorm({id:uid(),name:'',contacts:[{id:uid(),name:'',roles:[],main:true}],addresses:[]});S.view='clientEdit';render();window.scrollTo(0,0);break;
     case'cEdit':S.cdraft=clientNorm(S.clients[k.id]);if(!S.cdraft.contacts.length)S.cdraft.contacts.push({id:uid(),name:'',roles:[],main:true});S.view='clientEdit';render();window.scrollTo(0,0);break;
@@ -1022,6 +1033,7 @@ function onField(e){
   if(el.dataset.staff!==undefined){if(e.type==='change'){const id=+el.dataset.staff;api('setRole',{tg_id:id,role:v}).then(()=>{const p=S.staff.find(x=>x.tg_id===id);if(p)p.role=v;toast('Роль змінено')}).catch(er=>{toast(errText(er));render()})}return}
   if(el.id==='if'){if(e.type==='change'&&el.files.length)invUpload([...el.files]);return}
   if(el.dataset.m!==undefined&&S.mdraft){S.mdraft[el.dataset.m]=v;if(e.type==='change'&&el.dataset.mre)render();return}
+  if(el.dataset.mt!==undefined&&S.msd){S.msd.taxes[+el.dataset.mt][el.dataset.k]=v;return}
   if(el.dataset.ms!==undefined&&S.msd){S.msd[el.dataset.ms]=v;return}
   if(el.dataset.bd!==undefined&&S.bdraft){S.bdraft[el.dataset.bd]=v;return}
   if(S.cdraft&&(el.dataset.cf!==undefined||el.dataset.cc!==undefined||el.dataset.ca!==undefined||el.dataset.cp!==undefined)){
