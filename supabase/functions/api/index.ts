@@ -10,7 +10,9 @@ const CORS = {
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...CORS, "content-type": "application/json" } });
 
-const COLS = ["clients", "products", "orders", "production", "shipments", "receipts"] as const;
+const COLS = ["clients", "products", "orders", "production", "shipments", "receipts", "money", "billing", "settings"] as const;
+// Гроші бачить і змінює лише власник.
+const OWNER_ONLY: string[] = ["money", "billing", "settings"];
 type Col = typeof COLS[number];
 const MONEY = ["owner", "manager"];
 const WRITE: Record<Col, string[]> = {
@@ -20,6 +22,9 @@ const WRITE: Record<Col, string[]> = {
   production: ["owner", "manager", "store", "worker"],
   shipments: ["owner", "manager", "store"],
   receipts: ["owner", "manager", "store"],
+  money: ["owner"],
+  billing: ["owner"],
+  settings: ["owner"],
 };
 const ACTIVE = ["owner", "manager", "store", "worker", "accountant"];
 
@@ -73,6 +78,7 @@ async function load(w: Who) {
   const cols = w.role === "accountant" ? [] : COLS;
   for (const c of COLS) out[c] = [];
   for (const c of cols) {
+    if (OWNER_ONLY.includes(c) && w.role !== "owner") continue;
     const rows: Record<string, unknown>[] = [];
     for (let from = 0; ; from += 1000) {
       const { data, error } = await sb.from(c).select("data").range(from, from + 999);
@@ -160,6 +166,7 @@ Deno.serve(async (req) => {
         const own = (col === "production" || col === "shipments" || col === "receipts") && prev.data.author === w.tg_id &&
           Date.now() - Number(prev.data.createdAt ?? 0) < 86400e3;
         if (!MONEY.includes(w.role) && !own) return json({ error: "forbidden" }, 403);
+        if (OWNER_ONLY.includes(col) && w.role !== "owner") return json({ error: "forbidden" }, 403);
         const { error } = await sb.from(col).delete().eq("id", id);
         if (error) throw error;
         await audit(w, col, id, "delete", prev.data, null);

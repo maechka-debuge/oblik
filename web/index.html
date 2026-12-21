@@ -103,7 +103,7 @@ const ROUTES={own:'Власна порізка',bought:'Покупна коро�
 const ACTIVE=['accepted','inwork','shipping','shipped'];
 const COLS=['clients','products','orders','production','shipments'];
 const S={clients:{},products:{},orders:{},production:{},shipments:{},dv:{},ready:Object.fromEntries(COLS.map(c=>[c,false])),view:'list',id:null,filter:'active',month:null,day:null,draft:null,orig:'',ui:{},refEdit:null,rec:null,slow:false,err:''};
-S.photos={};S.rcv={};S.fix={};S.receipts={};S.auth='checking';S.me=null;S.money=false;S.staff=null;
+S.photos={};S.rcv={};S.fix={};S.money={};S.billing={};S.settings={};S.receipts={};S.auth='checking';S.me=null;S.money=false;S.staff=null;
 const canPhoto=()=>['owner','manager','store'].includes(S.me&&S.me.role);
 function derive(o){
   const sh=Object.values(S.shipments).filter(x=>x.orderId===o.id),pr=Object.values(S.production).filter(x=>x.orderId===o.id);
@@ -179,10 +179,10 @@ async function put(col,obj){
 async function del(col,id){try{await api('del',{col,id})}catch(e){toast(errText(e));throw e}const c={...S[col]};delete c[id];S[col]=c}
 async function loadAll(){
   const r=await api('load');
-  ['clients','products','orders','production','shipments','invoices','receipts'].forEach(c=>{S[c]=Object.fromEntries((r[c]||[]).map(x=>[x.id,x]))});
+  ['clients','products','orders','production','shipments','invoices','receipts','money','billing','settings'].forEach(c=>{S[c]=Object.fromEntries((r[c]||[]).map(x=>[x.id,x]))});
   S.photos={...S.photos,...(r.photos||{})};Object.keys(S.ready).forEach(k=>S.ready[k]=true);S.err='';
 }
-function refresh(){if(S.view==='edit'||S.view==='invEdit'||S.refEdit)return;if(S.view==='rec'&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#main input,#main select'))return;render()}
+function refresh(){if(S.view==='edit'||S.view==='invEdit'||S.refEdit||S.mdraft||S.bdraft||S.msd)return;if(S.view==='rec'&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#main input,#main select'))return;render()}
 
 function banner(){
   if(S.err)return`<div class="banner bad">${esc(S.err)}</div>`;
@@ -190,8 +190,8 @@ function banner(){
 }
 function top(){return S.view==='order'||S.view==='edit'?'list':S.view==='invEdit'?'inv':S.view}
 
-const NAV={list:['Замовлення','<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'],rec:['Записати','<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'],cal:['Календар','<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'],refs:['Довідники','<path d="M4 5h16v14H4z"/><path d="M4 9h16M9 9v10"/>'],inv:['Рахунки','<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>']};
-const tabs=()=>({owner:['list','rec','inv','cal','refs'],manager:['list','rec','inv','cal','refs'],store:['list','rec','inv','cal'],worker:['rec'],accountant:['inv']})[S.me&&S.me.role]||[];
+const NAV={list:['Замовлення','<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'],rec:['Записати','<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'],cal:['Календар','<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'],refs:['Довідники','<path d="M4 5h16v14H4z"/><path d="M4 9h16M9 9v10"/>'],money:['Гроші','<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/>'],inv:['Рахунки','<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>']};
+const tabs=()=>({owner:['list','rec','inv','money','cal','refs'],manager:['list','rec','inv','cal','refs'],store:['list','rec','inv','cal'],worker:['rec'],accountant:['inv']})[S.me&&S.me.role]||[];
 function gate(){
   const m={checking:'<p class="muted">Завантаження…</p>',
     nologin:'<div class="empty"><p><b>Відкрийте облік через Telegram-бота.</b></p><p>Щоб увійти з комп’ютера, напишіть боту команду /web і перейдіть за посиланням, яке він надішле.</p></div>',
@@ -207,10 +207,10 @@ function render(){
   nav.innerHTML=T.map(v=>`<button data-v="${v}" class="${v===top()?'on':''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">${NAV[v][1]}</svg>${NAV[v][0]}</button>`).join('');
   if(S.auth!=='ok'){$('#ttl').textContent='Облік';$('#main').innerHTML=gate();return}
 
-  $('#ttl').textContent={list:'Замовлення',order:'Замовлення',edit:S.draft&&S.orders[S.draft.id]?'Редагування':'Нове замовлення',rec:'Записати',inv:'Рахунки',invEdit:'Рахунок',cal:'Календар',refs:'Довідники'}[S.view];
+  $('#ttl').textContent={list:'Замовлення',order:'Замовлення',edit:S.draft&&S.orders[S.draft.id]?'Редагування':'Нове замовлення',rec:'Записати',money:'Гроші',inv:'Рахунки',invEdit:'Рахунок',cal:'Календар',refs:'Довідники'}[S.view];
   S.dv=Object.fromEntries(Object.values(S.orders).map(o=>[o.id,derive(o)]));
   const loading=!Object.values(S.ready).every(Boolean);
-  $('#main').innerHTML=banner()+(loading&&S.view!=='edit'?'<p class="muted">Завантаження…</p>':({list:vList,order:vOrder,edit:vEdit,rec:vRec,inv:vInv,invEdit:vInvEdit,cal:vCal,refs:vRefs})[S.view]());
+  $('#main').innerHTML=banner()+(loading&&S.view!=='edit'?'<p class="muted">Завантаження…</p>':({list:vList,order:vOrder,edit:vEdit,rec:vRec,money:vMoney,inv:vInv,invEdit:vInvEdit,cal:vCal,refs:vRefs})[S.view]());
 }
 
 /* ---------- list ---------- */
@@ -254,7 +254,7 @@ function vOrder(){
     ${canRec(o)?`<div class="grid2"><button class="btn" data-a="recGo" data-t="make" data-id="${esc(o.id)}">+ Виготовлено</button><button class="btn p" data-a="recGo" data-t="ship" data-id="${esc(o.id)}">+ Відвантажено</button></div>`:''}
     ${log.length?`<details class="line"${log.length<=6?' open':''}><summary>Журнал · ${log.length}</summary>${log.map(x=>`<div class="ref"><div><div><span class="st ${x.k==='ship'?'r4':'r1'}">${x.k==='ship'?'Відвантажено':'Виготовлено'}</span> <b>${num(x.qty)} шт</b> · ${fmtD(x.date)}</div><div class="muted" style="font-size:13px">${esc([(o.items||[]).length>1?iname(o,x.itemId):'',x.ttn?'ТТН '+x.ttn:'',x.note||''].filter(Boolean).join(' · '))}</div>${x.photo?`<a href="${esc(S.photos[x.photo]||'#')}" target="_blank" rel="noopener" style="font-size:13px;color:var(--acc)">${x.photoType==='application/pdf'?'Документ PDF':'<img src="'+esc(S.photos[x.photo]||'')+'" alt="Фото документа" style="width:72px;height:72px;object-fit:cover;border-radius:8px;margin-top:6px;display:block">'}</a>`:''}</div>${!(S.money||(S.me&&x.author===S.me.tg_id&&Date.now()-(x.createdAt||0)<864e5))?'':S.ui['d'+x.id]?`<div class="row"><button class="btn d" data-a="recDel" data-c="${x.k==='ship'?'shipments':'production'}" data-id="${esc(x.id)}">Видалити</button><button class="btn g" data-a="ui" data-k="d${esc(x.id)}">Ні</button></div>`:`<button class="x" data-a="ui" data-k="d${esc(x.id)}" aria-label="Видалити запис">×</button>`}</div>`).join('')}</details>`:'<p class="muted" style="margin:10px 0 0;font-size:14px">Записів ще немає.</p>'}</div>`;
   }
-  h+=vOrderMoney(o,t);
+  h+=vOrderMoney(o,t)+vOrderBilling(o);
   const pay=o.payment||{};
   if(S.money)h+=`<div class="sec"><h3>Умови і деталі</h3><table class="tl">
   <tr><td class="muted">Дата замовлення</td><td class="n">${fmtD(o.date)}</td></tr>
@@ -558,6 +558,106 @@ async function fixSave(col,id){
   try{await put(col,doc);delete S.fix[id];S.ui={};toast('Запис виправлено');render()}catch(er){fail(esc(errText(er)))}
 }
 
+/* ---------- money (owner only) ---------- */
+const WAL={bank:'Рахунок',cash:'Каса'};
+const MIN={client:'Оплата клієнта',loan:'Внесок, позика',other_in:'Інше надходження'};
+const MOUT={tax:'Податки',salary:'Зарплата',cash_exp:'Витрати готівкою',commission:'Комісія за готівку',rent:'Оренда, комуналка',owner_out:'Виплата власникам',other_out:'Інша витрата'};
+const mset=()=>Object.assign({bank:'',cash:'',date:'',tax:6},(S.settings||{}).money||{});
+function ledger(){
+  const st=mset(),from=st.date||'0000-00-00',rows=[];
+  Object.values(S.money||{}).forEach(m=>{if(m.date>=from)rows.push({...m,src:'m'})});
+  Object.values(S.invoices||{}).forEach(x=>{if(['paid','received'].includes(x.status)&&x.paidDate&&x.paidDate>=from)rows.push({id:'inv-'+x.id,date:x.paidDate,kind:'out',wallet:'bank',amount:+x.amount||0,category:'supplier',note:[x.supplier,x.purpose].filter(Boolean).join(' · '),orderId:x.orderId,src:'inv',createdAt:x.paidAt})});
+  return rows.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.createdAt||0)-(a.createdAt||0));
+}
+function balances(){
+  const st=mset();let bank=+st.bank||0,cash=+st.cash||0,inc=0,tax=0;
+  ledger().forEach(r=>{const a=+r.amount||0;
+    if(r.kind==='in'){if(r.wallet==='cash')cash+=a;else bank+=a;if(r.category==='client')inc+=a}
+    else if(r.kind==='out'){if(r.wallet==='cash')cash-=a;else bank-=a;if(r.category==='tax')tax+=a}
+    else if(r.kind==='transfer'){if(r.wallet==='bank'){bank-=a;cash+=a}else{cash-=a;bank+=a}}});
+  const reserve=Math.max(0,inc*(+st.tax||0)/100-tax);
+  return{bank,cash,reserve,free:bank+cash-reserve};
+}
+function orderPay(o){
+  const billed=Object.values(S.billing||{}).filter(b=>b.orderId===o.id).reduce((s,b)=>s+(+b.amount||0),0);
+  const paid=Object.values(S.money||{}).filter(m=>m.kind==='in'&&m.category==='client'&&m.orderId===o.id).reduce((s,m)=>s+(+m.amount||0),0);
+  const shippedSum=(o.items||[]).reduce((s,it)=>s+shipOf(o,it.id)*(+it.price||0),0);
+  return{billed,paid,shippedSum,debt:billed-paid};
+}
+const mLabel=r=>r.kind==='transfer'?(r.wallet==='bank'?'Рахунок → каса':'Каса → рахунок'):r.category==='supplier'?'Рахунок постачальника':(MIN[r.category]||MOUT[r.category]||'');
+function mNew(kind,extra){return{id:uid(),kind,date:today(),amount:'',wallet:'bank',category:kind==='in'?'client':kind==='out'?'cash_exp':'',orderId:'',note:'',...(extra||{})}}
+function vMoneyForm(){
+  const d=S.mdraft,orders=Object.values(S.dv).filter(o=>!['draft','cancelled'].includes(o.status));
+  const cats=d.kind==='in'?MIN:MOUT;
+  return`<div class="sec stack" style="border-color:var(--acc)"><h3>${d.kind==='in'?'Надходження':d.kind==='out'?'Витрата':'Переказ між рахунком і касою'}${S.money&&S.money[d.id]?' · виправлення':''}</h3>
+   <div class="grid2"><label>Сума, ₴<input data-m="amount" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(d.amount)}" style="font-size:20px;font-weight:600"></label><label>Дата<input data-m="date" type="date" value="${esc(d.date)}"></label></div>
+   ${d.kind==='transfer'?`<label>Напрям<select data-m="wallet">${opt('bank','З рахунку в касу',d.wallet)}${opt('cash','З каси на рахунок',d.wallet)}</select></label>`:`<div class="grid2"><label>${d.kind==='in'?'Куди':'Звідки'}<select data-m="wallet">${Object.entries(WAL).map(([k,l])=>opt(k,l,d.wallet)).join('')}</select></label><label>Стаття<select data-m="category" data-mre="1">${Object.entries(cats).map(([k,l])=>opt(k,l,d.category)).join('')}</select></label></div>`}
+   ${d.kind!=='transfer'&&(d.category==='client'||d.kind==='out')?`<label>Замовлення${d.category==='client'?'':' (необов’язково)'}<select data-m="orderId">${opt('',d.category==='client'?'Оберіть замовлення':'Без замовлення',d.orderId)}${orders.map(o=>opt(o.id,'№ '+o.number+' · '+cname(o.clientId),d.orderId)).join('')}</select></label>`:''}
+   <label>Коментар<input data-m="note" value="${esc(d.note)}" placeholder="Необов’язково"></label>
+   <div id="mmsg"></div><div class="row"><button class="btn p" data-a="mSave">Зберегти</button><button class="btn g" data-a="mCancel">Скасувати</button></div></div>`;
+}
+async function mSave(){
+  const d=S.mdraft,m=$('#mmsg'),fail=t=>{m.innerHTML=`<div class="chk bad">${t}</div>`};
+  if(!(+d.amount>0))return fail('Вкажіть суму.');if(!d.date)return fail('Вкажіть дату.');
+  if(d.kind==='in'&&d.category==='client'&&!d.orderId)return fail('Оберіть замовлення, за яке оплата.');
+  try{await put('money',{...d,amount:Math.round(+d.amount*100)/100,orderId:d.kind==='transfer'?'':d.orderId,createdAt:d.createdAt||Date.now()});S.mdraft=null;toast('Збережено');render()}
+  catch(er){fail(esc(errText(er)))}
+}
+function vMoney(){
+  const st=mset();
+  if(!st.date||S.ui.mset)return vMoneySettings(st);
+  const b=balances(),u=S.ui;
+  let h=`<div class="kpi" style="margin-top:0"><div><small>На рахунку</small><strong>${money(b.bank)}</strong></div><div><small>У касі</small><strong>${money(b.cash)}</strong></div><div><small>Резерв податків ${esc(st.tax)}%</small><strong>${money(b.reserve)}</strong></div><div><small>Вільні гроші</small><strong style="${b.free<0?'color:var(--red)':''}">${money(b.free)}</strong></div></div>`;
+  h+=S.mdraft?vMoneyForm():`<div class="row" style="margin-bottom:12px"><button class="btn p" data-a="mNew" data-k="in" style="flex:1">+ Надходження</button><button class="btn" data-a="mNew" data-k="out" style="flex:1">− Витрата</button><button class="btn" data-a="mNew" data-k="transfer" aria-label="Переказ між рахунком і касою">⇄</button></div>`;
+  const debts=Object.values(S.dv).filter(o=>!['draft','cancelled'].includes(o.status)).map(o=>({o,p:orderPay(o)})).filter(x=>x.p.billed||x.p.paid||x.p.shippedSum);
+  if(debts.length){
+    const tot=debts.reduce((s,x)=>s+Math.max(0,x.p.debt),0);
+    h+=`<div class="sec"><h3>Розрахунки з клієнтами · борг ${money(tot)}</h3><div class="scroll"><table class="tl"><tr class="muted" style="font-size:12px"><td>Замовлення</td><td class="n">Відвантажено</td><td class="n">Виставлено</td><td class="n">Оплачено</td><td class="n">Борг</td></tr>${debts.map(({o,p})=>`<tr data-a="open" data-id="${esc(o.id)}" style="cursor:pointer"><td>№ ${esc(o.number)}<div class="muted" style="font-size:12px">${esc(cname(o.clientId))}</div></td><td class="n">${money(p.shippedSum)}</td><td class="n">${money(p.billed)}</td><td class="n">${money(p.paid)}</td><td class="n"><b style="${p.debt>0?'color:var(--red)':''}">${money(p.debt)}</b></td></tr>`).join('')}</table></div>
+    <p class="muted" style="font-size:12px;margin:8px 0 0">Борг = виставлено бухгалтером − оплачено. Рахунок клієнту і оплату вносьте в картці замовлення або тут «+ Надходження».</p></div>`;
+  }
+  const m=S.monM||today().slice(0,7),[y,mo]=m.split('-').map(Number),rows=ledger().filter(r=>r.date.slice(0,7)===m);
+  const lb=new Date(y,mo-1,1).toLocaleDateString('uk-UA',{month:'long'})+' '+y,inS=rows.filter(r=>r.kind==='in').reduce((s,r)=>s+(+r.amount||0),0),outS=rows.filter(r=>r.kind==='out').reduce((s,r)=>s+(+r.amount||0),0);
+  h+=`<div class="sec"><div class="row" style="justify-content:space-between"><button class="x" data-a="monM" data-k="-1" aria-label="Попередній місяць">‹</button><h3>Рух коштів · ${esc(lb[0].toUpperCase()+lb.slice(1))}</h3><button class="x" data-a="monM" data-k="1" aria-label="Наступний місяць">›</button></div>
+  <div class="meta" style="margin:8px 0;color:var(--ink)"><span>Надійшло <b style="color:var(--grn)">${money(inS)}</b></span><span>Витрачено <b style="color:var(--red)">${money(outS)}</b></span></div>
+  ${rows.length?rows.map(r=>{const o=r.orderId&&S.dv[r.orderId];const sign=r.kind==='in'?'+':r.kind==='out'?'−':'';return`<div class="ref"><div><div>${esc(mLabel(r))}${o?' · № '+esc(o.number):''}</div><div class="muted" style="font-size:13px">${fmtD(r.date)} · ${r.kind==='transfer'?'':esc(WAL[r.wallet]||'')}${r.note?' · '+esc(r.note):''}</div></div><div class="row" style="gap:4px;flex-wrap:nowrap"><b style="white-space:nowrap;color:${r.kind==='in'?'var(--grn)':r.kind==='out'?'var(--red)':'var(--ink)'}">${sign}${money(r.amount)}</b>${r.src==='m'?(u['md'+r.id]?`<button class="btn d" data-a="recDel" data-c="money" data-id="${esc(r.id)}">Видалити</button>`:`<button class="btn g" data-a="mEdit" data-id="${esc(r.id)}">Змінити</button><button class="x" data-a="ui" data-k="md${esc(r.id)}" aria-label="Видалити">×</button>`):''}</div></div>`}).join(''):'<p class="muted" style="margin:0">Руху за місяць немає.</p>'}
+  <p class="muted" style="font-size:12px;margin:8px 0 0">Оплачені рахунки постачальників списуються з рахунку автоматично, за датою оплати.</p></div>
+  <button class="btn g" data-a="ui" data-k="mset">Стартові залишки і ставка податків</button>`;
+  return h;
+}
+function vMoneySettings(st){
+  const d=S.msd||(S.msd={...st,date:st.date||today()});
+  return`<div class="sec stack"><h3>${st.date?'Стартові залишки':'Почніть із залишків'}</h3>
+   <p class="muted" style="margin:0;font-size:14px">Вкажіть, скільки грошей було на рахунку і в касі на певну дату. Від неї система рахує рух коштів. Оплачені раніше цієї дати рахунки не враховуються.</p>
+   <label>Дата залишків<input type="date" data-ms="date" value="${esc(d.date)}"></label>
+   <div class="grid2"><label>На рахунку, ₴<input type="number" inputmode="decimal" step="0.01" data-ms="bank" value="${esc(d.bank)}"></label><label>У касі, ₴<input type="number" inputmode="decimal" step="0.01" data-ms="cash" value="${esc(d.cash)}"></label></div>
+   <label>Резерв податків з оплат клієнтів, %<input type="number" inputmode="decimal" step="0.1" min="0" data-ms="tax" value="${esc(d.tax)}"></label>
+   <p class="muted" style="margin:0;font-size:12px">Наприклад, 6% = єдиний податок 5% + військовий збір 1%. Сплачені податки (витрата «Податки») зменшують резерв.</p>
+   <div id="msmsg"></div><div class="row"><button class="btn p" data-a="msSave">Зберегти</button>${st.date?'<button class="btn g" data-a="ui" data-k="mset">Скасувати</button>':''}</div></div>`;
+}
+async function msSave(){
+  const d=S.msd;if(!d.date){$('#msmsg').innerHTML='<div class="chk bad">Вкажіть дату.</div>';return}
+  try{await put('settings',{id:'money',bank:+d.bank||0,cash:+d.cash||0,date:d.date,tax:+d.tax||0});S.settings={...S.settings,money:S.settings.money};S.msd=null;S.ui={};toast('Збережено');render()}
+  catch(er){$('#msmsg').innerHTML=`<div class="chk bad">${esc(errText(er))}</div>`}
+}
+function vOrderBilling(o){
+  if(role()!=='owner')return'';
+  const p=orderPay(o),bills=Object.values(S.billing||{}).filter(b=>b.orderId===o.id).sort((a,b)=>a.date<b.date?-1:1);
+  const pays=Object.values(S.money||{}).filter(m=>m.kind==='in'&&m.category==='client'&&m.orderId===o.id).sort((a,b)=>a.date<b.date?-1:1);
+  const bd=S.bdraft&&S.bdraft.orderId===o.id?S.bdraft:null;
+  return`<div class="sec"><h3>Розрахунки з клієнтом <span class="muted" style="font-weight:400;font-size:12px">· бачите лише ви</span></h3>
+  <div class="kpi" style="margin-top:0"><div><small>Відвантажено на суму</small><strong>${money(p.shippedSum)}</strong></div><div><small>Виставлено</small><strong>${money(p.billed)}</strong></div><div><small>Оплачено</small><strong>${money(p.paid)}</strong></div><div><small>Борг клієнта</small><strong style="${p.debt>0?'color:var(--red)':''}">${money(p.debt)}</strong></div></div>
+  ${bills.map(b=>`<div class="ref"><div><div>Рахунок № ${esc(b.number||'—')}</div><div class="muted" style="font-size:13px">${fmtD(b.date)}${b.note?' · '+esc(b.note):''}</div></div><div class="row" style="gap:4px;flex-wrap:nowrap"><b>${money(b.amount)}</b>${S.ui['bd'+b.id]?`<button class="btn d" data-a="recDel" data-c="billing" data-id="${esc(b.id)}">Видалити</button>`:`<button class="x" data-a="ui" data-k="bd${esc(b.id)}" aria-label="Видалити рахунок">×</button>`}</div></div>`).join('')}
+  ${pays.map(m=>`<div class="ref"><div><div style="color:var(--grn)">Оплата</div><div class="muted" style="font-size:13px">${fmtD(m.date)} · ${esc(WAL[m.wallet]||'')}${m.note?' · '+esc(m.note):''}</div></div><b style="color:var(--grn)">+${money(m.amount)}</b></div>`).join('')}
+  ${bd?`<div class="line stack"><b style="font-size:14px">Рахунок клієнту від бухгалтера</b><div class="grid2"><label>№ рахунку<input data-bd="number" value="${esc(bd.number)}"></label><label>Дата<input type="date" data-bd="date" value="${esc(bd.date)}"></label></div><label>Сума, ₴<input type="number" inputmode="decimal" step="0.01" data-bd="amount" value="${esc(bd.amount)}"></label><div id="bmsg"></div><div class="row"><button class="btn p" data-a="bSave">Зберегти рахунок</button><button class="btn g" data-a="bCancel">Скасувати</button></div></div>`:
+  `<div class="row" style="margin-top:10px"><button class="btn" data-a="bNew" data-id="${esc(o.id)}" data-n="${Math.max(0,Math.round(p.shippedSum-p.billed))}">+ Рахунок клієнту</button><button class="btn p" data-a="payNew" data-id="${esc(o.id)}" data-n="${Math.max(0,Math.round(p.debt))}">+ Оплата від клієнта</button></div>`}
+  ${S.mdraft&&S.mdraft.orderId===o.id&&S.view==='order'?vMoneyForm():''}</div>`;
+}
+async function bSave(){
+  const d=S.bdraft,m=$('#bmsg');if(!(+d.amount>0)){m.innerHTML='<div class="chk bad">Вкажіть суму.</div>';return}
+  try{await put('billing',{...d,amount:Math.round(+d.amount*100)/100,createdAt:Date.now()});S.bdraft=null;toast('Рахунок клієнту записано');render()}
+  catch(er){m.innerHTML=`<div class="chk bad">${esc(errText(er))}</div>`}
+}
+
 /* ---------- invoices ---------- */
 const IST={new:['На погодженні','s2'],sent:['Передано бухгалтеру','s1'],paid:['Оплачено','s4'],received:['Товар отримано','s5'],rejected:['Відхилено','s6']};
 const ICAT={kits:'Комплекти деталей (субпідряд)',materials:'Матеріали',boxes:'Покупні вироби, коробки',cutting:'Порізка, субпідряд',fittings:'Фурнітура, комплектуючі',delivery:'Доставка',other:'Інше'};
@@ -713,13 +813,23 @@ function vRefs(){
 }
 
 /* ---------- events ---------- */
-$('#nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(S.view==='edit'&&!leave())return;S.view=b.dataset.v;S.refEdit=null;S.draft=null;S.ui={};if(S.view==='rec'&&!S.rec)recInit();render();window.scrollTo(0,0)});
+$('#nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(S.view==='edit'&&!leave())return;S.view=b.dataset.v;S.refEdit=null;S.draft=null;S.mdraft=null;S.bdraft=null;S.msd=null;S.ui={};if(S.view==='rec'&&!S.rec)recInit();render();window.scrollTo(0,0)});
 function leave(){S.draft=null;return true}
 const M=$('#main');
 M.addEventListener('click',async e=>{
   const a=e.target.closest('[data-a]');if(!a)return;const k=a.dataset;const d=S.draft;
   try{switch(k.a){
     case'retry':start();break;
+    case'mNew':S.mdraft=mNew(k.k);render();break;
+    case'mEdit':S.mdraft={...S.money[k.id]};render();window.scrollTo(0,0);break;
+    case'mCancel':S.mdraft=null;render();break;
+    case'mSave':a.disabled=true;await mSave();break;
+    case'monM':{const m=S.monM||today().slice(0,7),[y,mo]=m.split('-').map(Number);S.monM=ds(new Date(y,mo-1+(+k.k),1)).slice(0,7);render();break}
+    case'msSave':a.disabled=true;await msSave();break;
+    case'bNew':S.bdraft={id:uid(),orderId:k.id,number:'',date:today(),amount:k.n&&+k.n>0?k.n:'',note:''};render();break;
+    case'bCancel':S.bdraft=null;render();break;
+    case'bSave':a.disabled=true;await bSave();break;
+    case'payNew':S.mdraft=mNew('in',{orderId:k.id,category:'client',amount:k.n&&+k.n>0?k.n:''});render();break;
     case'fixOpen':{const x=S[k.c][k.id];S.fix[k.id]={qty:x.qty,date:x.date,ttn:x.ttn||'',ply:x.ply||'sub'};S.ui={['e'+k.id]:true};render();break}
     case'fixClose':delete S.fix[k.id];S.ui={};render();break;
     case'fixPly':S.fix[k.id].ply=k.k;render();break;
@@ -739,7 +849,7 @@ M.addEventListener('click',async e=>{
     case'flt':S.filter=k.k;render();break;
     case'open':S.id=k.id;S.view='order';S.ui={};render();window.scrollTo(0,0);break;
     case'go':S.view=k.v;render();break;
-    case'ui':S.ui={...S.ui,[k.k]:!S.ui[k.k]};render();break;
+    case'ui':S.ui={...S.ui,[k.k]:!S.ui[k.k]};if(k.k==='mset')S.msd=null;render();break;
     case'edit':{const o=S.dv[S.id];S.draft=JSON.parse(JSON.stringify(o));['base','made','shippedTot','sh','pr'].forEach(k=>delete S.draft[k]);S.draft.status=o.base;S.draft.payment=S.draft.payment||{prepayPct:'',deferDays:''};S.orig=JSON.stringify(cleanSch(o.schedule));S.view='edit';render();window.scrollTo(0,0);break}
     case'cancelEdit':S.view=S.orders[d.id]?'order':'list';S.id=d.id;S.draft=null;render();break;
     case'addItem':d.items.push({id:uid(),productId:'',qty:'',price:'',route:'own'});render();break;
@@ -781,6 +891,9 @@ function onField(e){
   if(el.dataset.rf!==undefined&&S.refEdit){S.refEdit.obj[el.dataset.rf]=v;return}
   if(el.dataset.staff!==undefined){if(e.type==='change'){const id=+el.dataset.staff;api('setRole',{tg_id:id,role:v}).then(()=>{const p=S.staff.find(x=>x.tg_id===id);if(p)p.role=v;toast('Роль змінено')}).catch(er=>{toast(errText(er));render()})}return}
   if(el.id==='if'){if(e.type==='change'&&el.files.length)invUpload([...el.files]);return}
+  if(el.dataset.m!==undefined&&S.mdraft){S.mdraft[el.dataset.m]=v;if(e.type==='change'&&el.dataset.mre)render();return}
+  if(el.dataset.ms!==undefined&&S.msd){S.msd[el.dataset.ms]=v;return}
+  if(el.dataset.bd!==undefined&&S.bdraft){S.bdraft[el.dataset.bd]=v;return}
   if(el.dataset.fx!==undefined){const f=S.fix[el.dataset.fx];if(f)f[el.dataset.k]=v;return}
   if(el.dataset.r2!==undefined){const f=S.rcv[el.dataset.r2];if(f)f[el.dataset.k]=v;return}
   if(el.dataset.v!==undefined&&S.idraft){S.idraft[el.dataset.v]=v;return}
