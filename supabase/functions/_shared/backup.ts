@@ -49,6 +49,14 @@ async function sendDoc(chat: number, name: string, bytes: Uint8Array, type: stri
   if (!r.ok) throw new Error("telegram: " + r.description);
 }
 
+/** Excel із готових рядків (аналітика) у чат. */
+export async function sendSheets(chat: number, name: string, sheets: { name: string; rows: unknown[][] }[], caption: string) {
+  const wb = XLSX.utils.book_new();
+  for (const s of sheets) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(Array.isArray(s.rows) ? s.rows : []), String(s.name).slice(0, 31));
+  const bytes = new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" }));
+  await sendDoc(chat, name, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", caption);
+}
+
 export async function sendBackup(to?: number) {
   const db: Record<string, Record<string, any>[]> = {};
   for (const t of TABLES) db[t] = await all(t);

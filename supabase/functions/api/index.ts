@@ -1,6 +1,6 @@
 // API застосунку. Кожен запит перевіряє, хто це (Telegram initData або сесія з веб-входу), і що йому дозволено.
 import { sb, verifyInitData, token, fullName, tg, ROLES } from "../_shared/common.ts";
-import { weeklyBackup } from "../_shared/backup.ts";
+import { weeklyBackup, sendSheets } from "../_shared/backup.ts";
 import { act, notifyNew, cleanLines, SUBMIT, APPROVE, CATS } from "../_shared/invoices.ts";
 
 const CORS = {
@@ -196,6 +196,37 @@ Deno.serve(async (req) => {
         const { data, error } = await sb.from("stock_moves").select("date,qty,kind,doc_id").eq("material_id", String(body.id ?? "")).order("date", { ascending: false }).order("at", { ascending: false }).order("id", { ascending: false }).limit(60);
         if (error) throw error;
         return json({ moves: data });
+      }
+
+      // Рух матеріалів для аналітики: залишок на початок і записи за період. Ціни — лише власнику.
+      case "period": {
+        if (!["owner", "manager", "store"].includes(w.role)) return json({ error: "forbidden" }, 403);
+        const from = String(body.from ?? ""), to = String(body.to ?? "");
+        if (!/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to)) return json({ error: "bad_request" }, 400);
+        const rows: Record<string, any>[] = [];
+        for (let i = 0; ; i += 1000) {
+          const { data, error } = await sb.from("stock_moves").select("date,material_id,qty,kind,price").lte("date", to).order("id").range(i, i + 999);
+          if (error) throw error;
+          rows.push(...data);
+          if (data.length < 1000) break;
+        }
+        const open: Record<string, number> = {};
+        const moves: Record<string, unknown>[] = [];
+        for (const { price, ...m } of rows) {
+          if (m.date < from) open[m.material_id] = (open[m.material_id] ?? 0) + Number(m.qty);
+          else moves.push(w.role === "owner" ? { ...m, price } : m);
+        }
+        return json({ moves, open: Object.entries(open).map(([id, qty]) => ({ id, qty })) });
+      }
+
+      // Excel з аналітики: лише власнику, файл іде в його власний чат із ботом.
+      case "export": {
+        if (w.role !== "owner") return json({ error: "forbidden" }, 403);
+        const sheets = Array.isArray(body.sheets) ? body.sheets.slice(0, 10) : [];
+        if (!sheets.length || JSON.stringify(sheets).length > 3_000_000) return json({ error: "bad_request" }, 400);
+        const day = (v: unknown) => String(v ?? "").replace(/[^\d-]/g, "").slice(0, 10);
+        await sendSheets(w.tg_id, `analityka-${day(body.from)}-${day(body.to)}.xlsx`, sheets, String(body.caption ?? "").slice(0, 200));
+        return json({ ok: true });
       }
 
       case "put": {
