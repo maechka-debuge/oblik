@@ -23,6 +23,17 @@ export const CATS: Record<string, string> = {
 export const SUBMIT = ["owner", "manager", "store"];
 export const APPROVE = ["owner"];
 export const PAY = ["accountant", "owner"];
+/** Товар і оплата — незалежні позначки. Старий статус «received» означає «оплачено й отримано». */
+export const goodsOf = (inv: Inv): string => inv.goods || (inv.status === "received" ? "full" : "");
+/** Позиції рахунку необов'язкові: з довідника («m:…», «p:…») або кількома словами. */
+export const cleanLines = (lines: unknown): Inv[] =>
+  (Array.isArray(lines) ? lines : []).slice(0, 30).map((l: any) => ({
+    id: String(l?.id ?? "").slice(0, 60),
+    ref: /^[mp]:/.test(String(l?.ref ?? "")) ? String(l.ref).slice(0, 80) : "",
+    text: String(l?.text ?? "").trim().slice(0, 200),
+    qty: Number(l?.qty) > 0 ? Number(l.qty) : "",
+    sum: Number(l?.sum) > 0 ? Math.round(Number(l.sum) * 100) / 100 : "",
+  })).filter((l) => l.ref || l.text || l.qty || l.sum);
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!));
 export const money = (n: unknown) =>
@@ -108,7 +119,7 @@ export async function save(w: Who, inv: Inv, action: string, before: Inv | null)
   await sb.from("audit").insert({ tg_id: w.tg_id, tbl: "invoices", row_id: inv.id, action, before, after: inv });
 }
 
-/** Крок процесу: send | reject | paid | received | reopen. Повертає оновлений рахунок або текст помилки. */
+/** Крок процесу: send | reject | paid | reopen, а для товару — received | part | unreceived. Повертає оновлений рахунок або текст помилки. */
 export async function act(w: Who, id: string, action: string, extra: Record<string, any> = {}): Promise<{ inv?: Inv; error?: string }> {
   const before = await load(id);
   if (!before) return { error: "Рахунок не знайдено." };
@@ -119,11 +130,14 @@ export async function act(w: Who, id: string, action: string, extra: Record<stri
   if (action === "send") ok = need(APPROVE, ["new"]) && Number(inv.amount) > 0;
   if (action === "reject") ok = need(APPROVE, ["new", "sent"]);
   if (action === "paid") ok = need(PAY, ["sent"]);
-  if (action === "received") ok = (own || APPROVE.includes(w.role) || w.role === "store") && inv.status === "paid";
+  const goods = goodsOf(inv), mayGoods = SUBMIT.includes(w.role) && (w.role !== "store" || own) && inv.status !== "rejected";
+  if (action === "received") ok = mayGoods && goods !== "full";
+  if (action === "part") ok = mayGoods && goods !== "part";
+  if (action === "unreceived") ok = mayGoods && goods !== "";
   if (action === "reopen") ok = need(APPROVE, ["rejected"]);
   if (!ok) {
     if (action === "send" && !(Number(inv.amount) > 0)) return { error: "Спершу вкажіть суму рахунку." };
-    return { error: inv.status === ({ send: "sent", paid: "paid", received: "received", reject: "rejected" } as any)[action]
+    return { error: inv.status === ({ send: "sent", paid: "paid", reject: "rejected" } as any)[action] || (action === "received" && goods === "full")
       ? "Це вже зроблено." : `Зараз статус «${ST[inv.status] ?? inv.status}», ця дія недоступна.` };
   }
   const now = Date.now(), stamp = { at: now, by: w.tg_id, name: w.name, a: action };
@@ -131,7 +145,11 @@ export async function act(w: Who, id: string, action: string, extra: Record<stri
   if (action === "send") Object.assign(inv, { status: "sent", sentAt: now, sentByName: w.name });
   if (action === "reject") Object.assign(inv, { status: "rejected", rejectReason: String(extra.reason ?? "").trim(), rejectedByName: w.name });
   if (action === "paid") Object.assign(inv, { status: "paid", paidAt: now, paidDate: extra.date || kyivToday(), paidByName: w.name });
-  if (action === "received") Object.assign(inv, { status: "received", receivedAt: now, receivedByName: w.name });
+  if (action === "received") Object.assign(inv, { goods: "full", receivedAt: now, receivedByName: w.name });
+  if (action === "part" || action === "unreceived") {
+    if (inv.status === "received") inv.status = "paid";
+    Object.assign(inv, { goods: action === "part" ? "part" : "", receivedAt: null, receivedByName: "" });
+  }
   if (action === "reopen") Object.assign(inv, { status: "new", rejectReason: "" });
   await save(w, inv, action, before);
 
@@ -149,7 +167,10 @@ export async function act(w: Who, id: string, action: string, extra: Record<stri
     }
     if (action === "paid") {
       for (const o of await others(["owner"])) await tg("sendMessage", { chat_id: o, parse_mode: "HTML", text: `✅ Бухгалтер оплатив рахунок (${esc(w.name)})\n` + s });
-      if (inv.createdBy !== w.tg_id) await tg("sendMessage", { chat_id: inv.createdBy, parse_mode: "HTML", text: "✅ Рахунок оплачено, можна забирати товар.\n" + s, reply_markup: kbRecv(inv.id) });
+      if (inv.createdBy !== w.tg_id) await tg("sendMessage", { chat_id: inv.createdBy, parse_mode: "HTML", text: (goodsOf(inv) === "full" ? "✅ Рахунок оплачено.\n" : "✅ Рахунок оплачено, можна забирати товар.\n") + s, ...(goodsOf(inv) === "full" ? {} : { reply_markup: kbRecv(inv.id) }) });
+    }
+    if (action === "part") {
+      for (const o of await others(["owner"])) await tg("sendMessage", { chat_id: o, parse_mode: "HTML", text: `📦 Отримано частину товару за рахунком (${esc(w.name)})\n` + s });
     }
     if (action === "received") {
       for (const o of await others(["owner"])) await tg("sendMessage", { chat_id: o, parse_mode: "HTML", text: `📦 Товар за рахунком отримано (${esc(w.name)})\n` + s });

@@ -198,6 +198,7 @@ async function onCallback(q: any) {
         reply_markup: { inline_keyboard: [[{ text: "Статус: " + (ST[cur.status] ?? cur.status), callback_data: "noop" }]] } });
       return;
     }
+    if (a === "recv" || a === "rej") await sb.rpc("rebuild_stock").then(({ error }) => error && console.error("rebuild", error));
     await tg("answerCallbackQuery", { callback_query_id: q.id, text: "Готово" });
     await tg("editMessageReplyMarkup", { chat_id: q.message.chat.id, message_id: q.message.message_id,
       reply_markup: { inline_keyboard: [[{ text: DONE[a] ?? "Готово", callback_data: "noop" }]] } });

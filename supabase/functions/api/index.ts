@@ -1,7 +1,7 @@
 // API застосунку. Кожен запит перевіряє, хто це (Telegram initData або сесія з веб-входу), і що йому дозволено.
 import { sb, verifyInitData, token, fullName, tg, ROLES } from "../_shared/common.ts";
 import { weeklyBackup } from "../_shared/backup.ts";
-import { act, notifyNew, SUBMIT, APPROVE, CATS } from "../_shared/invoices.ts";
+import { act, notifyNew, cleanLines, SUBMIT, APPROVE, CATS } from "../_shared/invoices.ts";
 
 const CORS = {
   "access-control-allow-origin": "*",
@@ -115,7 +115,8 @@ async function rebuild(w: Who) {
 
 async function load(w: Who) {
   const out: Record<string, unknown> = {};
-  const cols = w.role === "accountant" ? [] : COLS;
+  // Бухгалтеру з довідників — лише назви виробів і матеріалів (без цін), щоб уточнювати позиції рахунків.
+  const cols: readonly Col[] = w.role === "accountant" ? ["products", "materials"] : COLS;
   for (const c of COLS) out[c] = [];
   for (const c of cols) {
     if (OWNER_ONLY.includes(c) && w.role !== "owner") continue;
@@ -259,28 +260,32 @@ Deno.serve(async (req) => {
           number: String(d.number ?? "").trim().slice(0, 60),
           files: (Array.isArray(d.files) ? d.files : []).slice(0, 10).map((f: any) => ({ path: String(f.path ?? ""), type: String(f.type ?? ""), tgFileId: f.tgFileId ?? "", kind: f.kind ?? "" })),
         };
+        const lines = d.lines === undefined ? prev?.lines ?? [] : cleanLines(d.lines);
         if (fields.amount !== null && !(fields.amount > 0)) return json({ error: "bad_amount" }, 400);
         let inv: Record<string, any>;
         if (!prev) {
           if (!SUBMIT.includes(w.role)) return json({ error: "forbidden" }, 403);
-          inv = { id: d.id, ...fields, status: "new", createdBy: w.tg_id, createdByName: w.name, createdAt: Date.now(), hist: [{ at: Date.now(), by: w.tg_id, name: w.name, a: "create" }] };
+          inv = { id: d.id, ...fields, lines, status: "new", createdBy: w.tg_id, createdByName: w.name, createdAt: Date.now(), hist: [{ at: Date.now(), by: w.tg_id, name: w.name, a: "create" }] };
         } else {
           const may = APPROVE.includes(w.role) || (prev.createdBy === w.tg_id && prev.status === "new");
-          if (!may) return json({ error: "forbidden" }, 403);
-          inv = { ...prev, ...fields, hist: [...(prev.hist ?? []), { at: Date.now(), by: w.tg_id, name: w.name, a: "edit" }] };
+          // Бухгалтер уточнює переданий рахунок: постачальника, номер і позиції. Суму не змінює.
+          const acc = !may && w.role === "accountant" && ["sent", "paid", "received"].includes(prev.status);
+          if (!may && !acc) return json({ error: "forbidden" }, 403);
+          const patch = acc ? { supplier: fields.supplier, number: fields.number, purpose: fields.purpose } : fields;
+          inv = { ...prev, ...patch, lines, hist: [...(prev.hist ?? []), { at: Date.now(), by: w.tg_id, name: w.name, a: "edit" }] };
         }
         const { error } = await sb.from("invoices").upsert({ id: inv.id, data: inv, updated_at: new Date().toISOString(), updated_by: w.tg_id });
         if (error) throw error;
         await audit(w, "invoices", inv.id, prev ? "update" : "insert", prev ?? null, inv);
         const becameReady = inv.status === "new" && Number(inv.amount) > 0 && !(prev && Number(prev.amount) > 0);
         if (becameReady) await notifyNew(inv).catch((e) => console.error(e));
-        return json({ ok: true, doc: inv, ...(prev && prev.amount !== inv.amount ? await rebuild(w) : {}) });
+        return json({ ok: true, doc: inv, ...(prev ? await rebuild(w) : {}) });
       }
 
       case "invAct": {
         const r = await act(w, String(body.id ?? ""), String(body.act ?? ""), { reason: body.reason, date: body.date });
         if (r.error) return json({ error: "invalid_state", detail: r.error }, 409);
-        return json({ ok: true, doc: r.inv });
+        return json({ ok: true, doc: r.inv, ...(body.act === "send" || body.act === "paid" ? {} : await rebuild(w)) });
       }
 
       case "staff": {

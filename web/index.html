@@ -484,7 +484,7 @@ async function recSave(){
   if(R.t==='in'){
     if(!RV(R))return fail('Оберіть, що прийшло.');
     if(!(+R.qty>0))return fail('Вкажіть кількість.');
-    R.busy=true;try{const d=await saveReceipt(R);Object.assign(R,{qty:'',sum:'',note:'',busy:false,msg:'',last:{col:'receipts',id:d.id,qty:d.qty,text:'Записано прихід: '+qtyF(d.qty)+' '+rUnit(d)}});render()}
+    R.busy=true;try{const d=await saveReceipt(R);Object.assign(R,{qty:'',sum:'',note:'',all:'',busy:false,msg:'',last:{col:'receipts',id:d.id,qty:d.qty,text:'Записано прихід: '+qtyF(d.qty)+' '+rUnit(d)}});render()}
     catch(er){R.busy=false;fail(esc(errText(er)))}
     return;
   }
@@ -525,7 +525,29 @@ function vKits(){
   ${ids.map(id=>{const x=k[id],st=x.in-x.used,buy=Math.max(0,x.need-st);return`<tr><td>${esc(pname(id))}</td><td class="n"><b style="${st<0?'color:var(--red)':''}">${num(st)}</b></td><td class="n">${num(x.need)}</td><td class="n">${buy?`<span class="st r6">${num(buy)}</span>`:'<span class="st r4">вистачає</span>'}</td>${own?`<td class="n">${kitPrice(x)?money(kitPrice(x)):'—'}</td>`:''}</tr>`}).join('')}</table></div>
   <p class="muted" style="font-size:12px;margin:8px 0 0">Кожен запис «Виготовлено» списує 1 комплект на 1 виріб. Прихід — з рахунку («Товар отримано») або тут, «Прихід».${own?' Ціна — середня за рахунками, до яких прив’язано прихід.':''}</p></div>`;
 }
-function kitInvoices(){return Object.values(S.invoices||{}).filter(x=>['paid','received'].includes(x.status)).sort((a,b)=>(b.paidAt||0)-(a.paidAt||0)).slice(0,30)}
+function invChoices(cur){const l=Object.values(S.invoices||{}).filter(x=>x.status!=='rejected').sort((a,b)=>(goodsOf(a)==='full')-(goodsOf(b)==='full')||(b.createdAt||0)-(a.createdAt||0)),top=l.slice(0,40);if(cur&&!top.some(x=>x.id===cur)&&S.invoices[cur])top.push(S.invoices[cur]);return top}
+const invOpts=cur=>opt('','Без рахунку',cur||'')+invChoices(cur).map(x=>opt(x.id,[x.supplier||'—',+x.amount>0?money(x.amount):'',fmtTs(x.createdAt),goodsOf(x)==='full'?'отримано':['new','sent'].includes(x.status)?'не оплачено':''].filter(Boolean).join(' · '),cur||'')).join('');
+const goodsOf=x=>x.goods||(x.status==='received'?'full':invReceipts(x.id).length?'part':'');
+const refObj=ref=>{const r={};setRV(r,ref||'');return r};
+const lineName=l=>l.ref?rName(refObj(l.ref)):(l.text||'Без назви');
+const gotOf=(id,ref)=>invReceipts(id).filter(r=>rId(r)===rId(refObj(ref))).reduce((s,r)=>s+(+r.qty||0),0);
+const exactLines=x=>(x.lines||[]).length>0&&x.lines.every(l=>l.ref&&+l.qty>0);
+function needLines(x){const m={};(x.lines||[]).forEach(l=>{if(l.ref&&+l.qty>0){const k=rId(refObj(l.ref));(m[k]=m[k]||{ref:l.ref,qty:0}).qty+=+l.qty}});return Object.values(m)}
+/* Що кажуть позиції: чогось бракує — частково; все з довідника і вистачає — отримано; інакше невідомо. */
+function linesState(x){if(needLines(x).some(n=>gotOf(x.id,n.ref)<n.qty-1e-9))return'part';return exactLines(x)?'full':''}
+async function syncGoods(id,choice){
+  const x=S.invoices&&S.invoices[id];if(!x||x.status==='rejected')return;
+  const cur=x.goods||(x.status==='received'?'full':'');let g='';
+  if(invReceipts(id).length){if(choice&&cur==='full')return;g=linesState(x)||choice||cur}
+  if(g===cur)return;
+  try{const r=await api('invAct',{id,act:g==='full'?'received':g==='part'?'part':'unreceived'});setStock(r.stock);S.invoices={...S.invoices,[id]:r.doc}}
+  catch(er){toast('Позначку «отримано» на рахунку не оновлено')}
+}
+function goodsPick(x,cur,attr){
+  if(!x||goodsOf(x)==='full')return'';
+  if(exactLines(x))return`<p class="muted" style="font-size:12px;margin:0">${needLines(x).map(n=>esc(lineName(n))+': лишилось '+qtyF(Math.max(0,n.qty-gotOf(x.id,n.ref)))).join('; ')}</p>`;
+  return`<div class="chips" style="padding:0"><button class="chip${cur!=='part'?' on':''}" ${attr} data-k="full">Все за рахунком</button><button class="chip${cur==='part'?' on':''}" ${attr} data-k="part">Лише частина</button></div>`;
+}
 const RV=r=>r.materialId?'m:'+r.materialId:r.productId?'p:'+r.productId:'';
 function setRV(r,v){r.materialId=v.startsWith('m:')?v.slice(2):'';r.productId=v.startsWith('p:')?v.slice(2):''}
 const rId=r=>r.materialId||(r.productId?kitMat(r.productId):'');
@@ -544,33 +566,42 @@ function vReceiptForm(R){
    ${S.fin?`<label>Сума за цю позицію, ₴<input type="number" inputmode="decimal" min="0" step="any" data-c="sum" value="${esc(R.sum||'')}" placeholder="Можна не вказувати, якщо в рахунку лише ця позиція"></label>`:''}
    <label>Дата<input type="date" data-c="date" value="${esc(R.date)}"></label>
    ${!kit?'':`<div><label>Чия фанера</label><div class="chips" style="padding:4px 0 0"><button class="chip${R.ply!=='own'?' on':''}" data-a="recPly" data-k="sub">Субпідрядника</button><button class="chip${R.ply==='own'?' on':''}" data-a="recPly" data-k="own">Наша (давальницька)</button></div></div>`}
-   <label>За рахунком<select data-c="invoiceId">${opt('','Без рахунку',R.invoiceId||'')}${kitInvoices().map(x=>opt(x.id,(x.supplier||'—')+' · '+money(x.amount)+(x.paidDate?' · '+fmtD(x.paidDate):''),R.invoiceId||'')).join('')}</select></label>
+   <label>За рахунком<select data-c="invoiceId" data-re="1">${invOpts(R.invoiceId)}</select></label>
+   ${goodsPick(S.invoices&&S.invoices[R.invoiceId],R.all,'data-a="recAll"')}
    <label>Коментар<input data-c="note" value="${esc(R.note)}" placeholder="Необов’язково"></label>
    <div id="msg">${R.msg}</div><button class="btn p full" data-a="recSave" style="min-height:52px">Записати прихід</button></div>`;
 }
 async function saveReceipt(d){
   const doc={id:uid(),productId:d.productId||'',materialId:d.materialId||'',qty:d.materialId?+d.qty:Math.round(+d.qty),sum:+d.sum>0?+d.sum:'',date:d.date||today(),ply:d.materialId?'':d.ply==='own'?'own':'sub',invoiceId:d.invoiceId||'',supplier:(S.invoices&&S.invoices[d.invoiceId]||{}).supplier||'',note:String(d.note||'').trim(),createdAt:Date.now()};
-  await put('receipts',doc);return doc;
+  await put('receipts',doc);if(doc.invoiceId)await syncGoods(doc.invoiceId,d.all==='part'?'part':'full');return doc;
 }
 function invReceipts(id){return Object.values(S.receipts||{}).filter(r=>r.invoiceId===id)}
 function vRecvForm(x){
-  const pr=Object.values(S.products).sort((a,b)=>a.name.localeCompare(b.name,'uk')),f=S.rcv[x.id]||(S.rcv[x.id]={productId:'',materialId:'',qty:'',sum:'',ply:'sub'});
-  const done=x.status==='received';
+  const f=S.rcv[x.id]||(S.rcv[x.id]={productId:'',materialId:'',qty:'',sum:'',ply:'sub',all:'',link:''}),id=esc(x.id);
+  const left=needLines(x).map(n=>({...n,left:n.qty-gotOf(x.id,n.ref)})).filter(n=>n.left>1e-9);
+  const free=Object.values(S.receipts||{}).filter(r=>!r.invoiceId&&canFix(r)).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,20);
   return`<div class="line stack"><b style="font-size:14px">Що прийшло за рахунком</b>
-   <label>Що саме<select data-r2="${esc(x.id)}" data-k="rv">${rvOpts(RV(f))}</select></label>
-   <div class="grid2"><label>Кількість<input type="number" inputmode="decimal" min="0" step="any" data-r2="${esc(x.id)}" data-k="qty" value="${esc(f.qty)}"></label>${S.fin?`<label>Сума за позицію, ₴<input type="number" inputmode="decimal" min="0" step="any" data-r2="${esc(x.id)}" data-k="sum" value="${esc(f.sum)}" placeholder="Якщо позицій кілька"></label>`:''}</div>
-   ${f.materialId?'':`<div class="chips" style="padding:0"><button class="chip${f.ply!=='own'?' on':''}" data-a="rcvPly" data-id="${esc(x.id)}" data-k="sub">Фанера субпідрядника</button><button class="chip${f.ply==='own'?' on':''}" data-a="rcvPly" data-id="${esc(x.id)}" data-k="own">Наша фанера</button></div>`}
-   <div id="rmsg-${esc(x.id)}"></div>
-   <div class="row"><button class="btn p" data-a="rcvSave" data-id="${esc(x.id)}">${done?'Записати прихід':'Записати прихід і «Отримано»'}</button>${done?'':`<button class="btn g" data-a="invAct" data-act="received" data-id="${esc(x.id)}">Отримано без кількості</button>`}<button class="btn g" data-a="ui" data-k="rc${esc(x.id)}">Сховати</button></div></div>`;
+   ${left.length?`<div class="chips" style="padding:0;flex-wrap:wrap">${left.map(n=>`<button class="chip" data-a="rcvLine" data-id="${id}" data-k="${esc(n.ref)}" data-n="${+n.left.toFixed(3)}">${esc(lineName(n))} · ${qtyF(n.left)}</button>`).join('')}</div>`:''}
+   <label>Що саме<select data-r2="${id}" data-k="rv">${rvOpts(RV(f))}</select></label>
+   <div class="grid2"><label>Кількість<input type="number" inputmode="decimal" min="0" step="any" data-r2="${id}" data-k="qty" value="${esc(f.qty)}"></label>${S.fin?`<label>Сума за позицію, ₴<input type="number" inputmode="decimal" min="0" step="any" data-r2="${id}" data-k="sum" value="${esc(f.sum)}" placeholder="Необов’язково"></label>`:''}</div>
+   ${f.materialId?'':`<div class="chips" style="padding:0"><button class="chip${f.ply!=='own'?' on':''}" data-a="rcvPly" data-id="${id}" data-k="sub">Фанера субпідрядника</button><button class="chip${f.ply==='own'?' on':''}" data-a="rcvPly" data-id="${id}" data-k="own">Наша фанера</button></div>`}
+   ${goodsPick(x,f.all,`data-a="rcvAll" data-id="${id}"`)}
+   <div id="rmsg-${id}"></div>
+   <div class="row"><button class="btn p" data-a="rcvSave" data-id="${id}">Записати прихід</button>${goodsOf(x)==='full'?'':`<button class="btn g" data-a="invAct" data-act="received" data-id="${id}">Отримано повністю</button>`}<button class="btn g" data-a="ui" data-k="rc${id}">Сховати</button></div>
+   ${free.length?`<label>Або прив’язати вже записаний прихід<select data-r2="${id}" data-k="link">${opt('','Оберіть запис',f.link)}${free.map(r=>opt(r.id,fmtD(r.date)+' · '+qtyF(r.qty)+' '+rUnit(r)+' · '+rName(r),f.link)).join('')}</select></label><div class="row"><button class="btn" data-a="rcvLink" data-id="${id}">Прив’язати</button></div>`:''}</div>`;
 }
 async function rcvSave(id){
-  const f=S.rcv[id],x=S.invoices[id],m=$('#rmsg-'+id);
+  const f=S.rcv[id],m=$('#rmsg-'+id);
   if(!RV(f)){m.innerHTML='<div class="chk bad">Оберіть, що прийшло.</div>';return}
   if(!(+f.qty>0)){m.innerHTML='<div class="chk bad">Вкажіть кількість.</div>';return}
-  try{await saveReceipt({...f,invoiceId:id,date:today()});
-    if(x.status==='paid'){const r=await api('invAct',{id,act:'received'});S.invoices={...S.invoices,[id]:r.doc}}
-    delete S.rcv[id];S.ui={};toast('Прихід записано');render()}
+  try{await saveReceipt({...f,invoiceId:id,date:today()});delete S.rcv[id];S.ui={};toast('Прихід записано');render()}
   catch(er){m.innerHTML=`<div class="chk bad">${esc(er.detail||errText(er))}</div>`}
+}
+async function rcvLink(id){
+  const f=S.rcv[id],r=S.receipts[f.link],m=$('#rmsg-'+id);
+  if(!r){m.innerHTML='<div class="chk bad">Оберіть запис приходу.</div>';return}
+  try{await put('receipts',{...r,invoiceId:id,supplier:S.invoices[id].supplier||''});await syncGoods(id,f.all==='part'?'part':'full');delete S.rcv[id];S.ui={};toast('Прихід прив’язано');render()}
+  catch(er){m.innerHTML=`<div class="chk bad">${esc(errText(er))}</div>`}
 }
 
 /* ---------- recent records: fix or delete ---------- */
@@ -593,6 +624,7 @@ function vRecent(t){
     if(ed&&f)row+=`<div class="stack" style="padding:0 0 12px"><div class="grid2"><label>Кількість<input type="number" inputmode="numeric" min="1" data-fx="${esc(x.id)}" data-k="qty" value="${esc(f.qty)}"></label><label>Дата<input type="date" data-fx="${esc(x.id)}" data-k="date" value="${esc(f.date)}"></label></div>
       ${t==='ship'?`<label>Номер ТТН<input data-fx="${esc(x.id)}" data-k="ttn" value="${esc(f.ttn||'')}"></label>`:''}
       ${t==='in'&&own()?`<label>Сума за позицію, ₴<input type="number" inputmode="decimal" min="0" step="any" data-fx="${esc(x.id)}" data-k="sum" value="${esc(f.sum)}"></label>`:''}${t==='in'&&!x.materialId?`<div class="chips" style="padding:0"><button class="chip${f.ply!=='own'?' on':''}" data-a="fixPly" data-id="${esc(x.id)}" data-k="sub">Фанера субпідрядника</button><button class="chip${f.ply==='own'?' on':''}" data-a="fixPly" data-id="${esc(x.id)}" data-k="own">Наша фанера</button></div>`:''}
+      ${t==='in'?`<label>За рахунком<select data-fx="${esc(x.id)}" data-k="invoiceId">${invOpts(f.invoiceId)}</select></label>`:''}
       <div id="fmsg-${esc(x.id)}"></div><div class="row"><button class="btn p" data-a="fixSave" data-c="${col}" data-id="${esc(x.id)}">Зберегти</button><button class="btn g" data-a="fixClose" data-id="${esc(x.id)}">Скасувати</button></div></div>`;
     return row}).join('')}
   <p class="muted" style="font-size:12px;margin:8px 0 0">${S.fin?'Ви можете змінити або видалити будь-який запис.':'Свій запис можна виправити або видалити протягом доби. Пізніше — через власника.'}</p></div>`;
@@ -601,8 +633,8 @@ async function fixSave(col,id){
   const x=S[col][id],f=S.fix[id],m=$('#fmsg-'+id),fail=t=>{m.innerHTML=`<div class="chk bad">${t}</div>`};
   const q=x.materialId?+f.qty:Math.round(+f.qty);if(!(q>0))return fail('Вкажіть кількість.');if(!f.date)return fail('Вкажіть дату.');
   if(col==='shipments'){const o=S.dv[x.orderId],it=o&&(o.items||[]).find(i=>i.id===x.itemId);if(it){const other=shipOf(o,it.id)-(+x.qty||0);if(other+q>+it.qty)return fail(`Забагато: замовлено ${num(it.qty)}, інші відвантаження ${num(other)}.`)}}
-  const doc={...x,qty:q,date:f.date};if(col==='shipments')doc.ttn=String(f.ttn||'').trim();if(col==='receipts'){if(!x.materialId)doc.ply=f.ply==='own'?'own':'sub';if(own())doc.sum=+f.sum>0?+f.sum:''}
-  try{await put(col,doc);delete S.fix[id];S.ui={};toast('Запис виправлено');render()}catch(er){fail(esc(errText(er)))}
+  const doc={...x,qty:q,date:f.date};if(col==='shipments')doc.ttn=String(f.ttn||'').trim();if(col==='receipts'){if(!x.materialId)doc.ply=f.ply==='own'?'own':'sub';if(own())doc.sum=+f.sum>0?+f.sum:'';if((f.invoiceId||'')!==(x.invoiceId||'')){doc.invoiceId=f.invoiceId||'';doc.supplier=(S.invoices[doc.invoiceId]||{}).supplier||''}}
+  try{await put(col,doc);if(col==='receipts'){const was=x.invoiceId||'',now=doc.invoiceId||'';if(was&&was!==now)await syncGoods(was);if(now)await syncGoods(now,was!==now?'full':undefined)}delete S.fix[id];S.ui={};toast('Запис виправлено');render()}catch(er){fail(esc(errText(er)))}
 }
 
 /* ---------- money (owner only) ---------- */
@@ -787,7 +819,7 @@ function todo(){
   const inv=Object.values(S.invoices||{}).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)),A=(a,id,x='')=>`data-a="${a}" data-id="${esc(id)}" ${x}`;
   if(own&&!mset().date)add('Залишки на рахунку і в касі','Потрібні, щоб рахувати гроші','Внести','data-a="go" data-v="money"',1);
   if(own)inv.filter(x=>x.status==='new').forEach(x=>add(+x.amount>0?'Рахунок на '+money(x.amount):'Рахунок без суми',esc([x.supplier,x.purpose].filter(Boolean).join(', ')||'Постачальник не вказаний'),'Погодити',A('invShow',x.id),1));
-  inv.filter(x=>x.status==='paid'&&(own||x.createdBy===me)).forEach(x=>add('Забрати товар',esc([x.supplier,x.purpose].filter(Boolean).join(', '))+' · оплачено','Отримано',A('invShow',x.id,'data-t="rc"')));
+  inv.filter(x=>x.status==='paid'&&goodsOf(x)!=='full'&&(own||x.createdBy===me)).forEach(x=>add(goodsOf(x)==='part'?'Забрати решту товару':'Забрати товар',esc([x.supplier,x.purpose].filter(Boolean).join(', '))+' · оплачено','Отримано',A('invShow',x.id,'data-t="rc"')));
   if(Object.keys(S.receipts).length||Object.keys(S.stockdocs).length){
     const n=needs(),low=Object.keys(n).map(id=>({id,n:n[id],q:+((S.stock[id]||{}).qty||0)})).filter(x=>x.n-x.q>1e-6);
     if(low.length>2)add('Бракує матеріалів: '+low.length,esc(low.slice(0,2).map(x=>matName(x.id)).join(', '))+' та інші','До складу','data-a="go" data-v="stock"');
@@ -1091,29 +1123,32 @@ const role=()=>S.me&&S.me.role;
 const canSubmit=()=>['owner','manager','store'].includes(role());
 const canApprove=()=>role()==='owner';
 const canPay=()=>['accountant','owner'].includes(role());
-const IFILT={new:['На погодженні',x=>x.status==='new'],sent:['До оплати',x=>x.status==='sent'],paid:['Оплачено',x=>x.status==='paid'],received:['Отримано',x=>x.status==='received'],rejected:['Відхилено',x=>x.status==='rejected'],all:['Усі',()=>true]};
+const IFILT={new:['На погодженні',x=>x.status==='new'],sent:['До оплати',x=>x.status==='sent'],paid:['Оплачено',x=>['paid','received'].includes(x.status)],wait:['Чекаємо товар',x=>x.status!=='rejected'&&(goodsOf(x)==='part'||x.status==='paid'&&!goodsOf(x))],received:['Отримано',x=>x.status!=='rejected'&&goodsOf(x)==='full'],owe:['Отримано, не оплачено',x=>['new','sent'].includes(x.status)&&!!goodsOf(x)],rejected:['Відхилено',x=>x.status==='rejected'],all:['Усі',()=>true]};
+const GST={'':['Товар не отримано','r0'],part:['Отримано частково','s2'],full:['Товар отримано','s5']};
 const fmtTs=t=>t?new Date(t).toLocaleDateString('uk-UA',{day:'numeric',month:'short'}):'';
 const fileUrl=f=>S.photos[f.path]||'';
 function invCard(x){
-  const[sl,sc]=IST[x.status]||IST.new,o=x.orderId&&S.dv[x.orderId],u=S.ui,own=S.me&&x.createdBy===S.me.tg_id;
+  const[sl,sc]=IST[x.status==='received'?'paid':x.status]||IST.new,g=goodsOf(x),[gl,gc]=GST[g],acc=role()==='accountant',o=x.orderId&&S.dv[x.orderId],u=S.ui,own=S.me&&x.createdBy===S.me.tg_id;
   let a='';
   if(x.status==='new'&&canApprove())a+=`<button class="btn p" data-a="invAct" data-act="send" data-id="${esc(x.id)}"${+x.amount>0?'':' disabled'}>Передати бухгалтеру</button>`;
   if(x.status==='sent'&&canPay())a+=`<button class="btn p" data-a="invAct" data-act="paid" data-id="${esc(x.id)}">Оплачено</button>`;
   const rcs=invReceipts(x.id);
-  if(x.status==='paid'&&(own||canApprove()||role()==='store')&&!u['rc'+x.id])a+=`<button class="btn p" data-a="ui" data-k="rc${esc(x.id)}">Товар отримано…</button>`;
-  if(x.status==='received'&&canSubmit()&&!u['rc'+x.id])a+=`<button class="btn" data-a="ui" data-k="rc${esc(x.id)}">+ Що прийшло</button>`;
+  const mayG=x.status!=='rejected'&&canSubmit()&&(role()!=='store'||own);
+  if(mayG&&!u['rc'+x.id])a+=g==='full'?`<button class="btn" data-a="ui" data-k="rc${esc(x.id)}">+ Що прийшло</button>`:`<button class="btn${x.status==='paid'?' p':''}" data-a="ui" data-k="rc${esc(x.id)}">Товар прийшов…</button>`;
+  if(canApprove()&&(x.goods||x.status==='received'))a+=`<button class="btn g" data-a="invAct" data-act="unreceived" data-id="${esc(x.id)}">Скасувати «отримано»</button>`;
   if(x.status==='rejected'&&canApprove())a+=`<button class="btn" data-a="invAct" data-act="reopen" data-id="${esc(x.id)}">Повернути на погодження</button>`;
-  if(canApprove()||(own&&x.status==='new'))a+=`<button class="btn" data-a="invEdit" data-id="${esc(x.id)}">Змінити</button>`;
+  if(canApprove()||(own&&x.status==='new')||(acc&&x.status!=='new'&&x.status!=='rejected'))a+=`<button class="btn" data-a="invEdit" data-id="${esc(x.id)}">Змінити</button>`;
   if(['new','sent'].includes(x.status)&&canApprove())a+=`<button class="btn g" data-a="ui" data-k="rj${esc(x.id)}" style="color:var(--red)">Відхилити…</button>`;
   const files=(x.files||[]).map((f,i)=>{const url=fileUrl(f);if(!url)return'';return String(f.type).startsWith('image/')?`<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="Рахунок, сторінка ${i+1}" style="width:64px;height:64px;object-fit:cover;border-radius:8px"></a>`:`<a href="${esc(url)}" target="_blank" rel="noopener" class="st r1" style="text-decoration:none">PDF ${i+1}</a>`}).join('');
   const dates=[`подав ${esc(x.createdByName||'')} ${fmtTs(x.createdAt)}`,x.sentAt?`передано ${fmtTs(x.sentAt)}`:'',x.paidDate?`оплачено ${fmtD(x.paidDate)}`:'',x.receivedAt?`отримано ${fmtTs(x.receivedAt)}`:''].filter(Boolean).join(' · ');
   return`<div class="card" style="cursor:default${S.invOpen===x.id?';border-color:var(--acc)':''}" id="inv-${esc(x.id)}">
-    <div class="top"><div><b>${esc(x.supplier||'Постачальник не вказаний')}</b><div class="muted" style="font-size:14px">${esc([x.purpose,ICAT[x.category],o?'№ '+o.number:'',x.number?'рах. '+x.number:''].filter(Boolean).join(' · '))}</div></div><div style="text-align:right"><b style="font-size:18px;white-space:nowrap">${+x.amount>0?money(x.amount):'—'}</b><div><span class="st ${sc}" style="margin-top:4px">${sl}</span></div></div></div>
+    <div class="top"><div><b>${esc(x.supplier||'Постачальник не вказаний')}</b><div class="muted" style="font-size:14px">${esc([x.purpose,ICAT[x.category],o?'№ '+o.number:'',x.number?'рах. '+x.number:''].filter(Boolean).join(' · '))}</div></div><div style="text-align:right"><b style="font-size:18px;white-space:nowrap">${+x.amount>0?money(x.amount):'—'}</b><div><span class="st ${sc}" style="margin-top:4px">${sl}</span></div>${x.status==='rejected'?'':`<div><span class="st ${gc}" style="margin-top:4px">${gl}</span></div>`}</div></div>
     ${files?`<div class="row" style="margin-top:10px">${files}</div>`:''}
     <div class="muted" style="font-size:12px;margin-top:8px">${dates}</div>
     ${x.status==='rejected'&&x.rejectReason?`<div class="chk bad">Причина: ${esc(x.rejectReason)}</div>`:''}
     ${!(+x.amount>0)&&x.status==='new'?'<div class="chk warn">Не вказана сума: натисніть «Змінити».</div>':''}
     ${u['rj'+x.id]?`<div class="line"><label>Причина відхилення<input id="rj-${esc(x.id)}" placeholder="Наприклад: дорого, шукаємо іншого постачальника"></label><div class="row" style="margin-top:8px"><button class="btn d" data-a="invAct" data-act="reject" data-id="${esc(x.id)}">Відхилити рахунок</button><button class="btn g" data-a="ui" data-k="rj${esc(x.id)}">Ні</button></div></div>`:''}
+    ${(x.lines||[]).length?`<div style="margin-top:8px;font-size:13px">${x.lines.map(l=>`<div>• ${esc(lineName(l))}${+l.qty>0?' — '+qtyF(l.qty)+(l.ref?' '+esc(rUnit(refObj(l.ref))):''):''}${+l.sum>0?' · '+money(l.sum):''}${!acc&&l.ref&&+l.qty>0&&x.status!=='rejected'?` <span class="muted">(прийшло ${qtyF(Math.min(gotOf(x.id,l.ref),+l.qty))})</span>`:''}</div>`).join('')}</div>`:''}
     ${rcs.length?`<div class="chk ok">Прийшло: ${rcs.map(r=>esc(rName(r))+' — '+qtyF(r.qty)+' '+esc(rUnit(r))+(r.ply==='own'?' (наша фанера)':'')).join('; ')}</div>`:''}
     ${u['rc'+x.id]?vRecvForm(x):''}
     ${a?`<div class="row" style="margin-top:10px">${a}</div>`:''}
@@ -1145,19 +1180,28 @@ function vExpenses(all){
   ${paid.length?`<details class="line"><summary>Оплачені рахунки · ${paid.length}</summary>${paid.sort((a,b)=>a.paidDate<b.paidDate?1:-1).map(x=>`<div class="ref"><div><div>${esc(x.supplier||'—')}</div><div class="muted" style="font-size:13px">${fmtD(x.paidDate)} · ${esc(ICAT[x.category]||'')}</div></div><b>${money(x.amount)}</b></div>`).join('')}</details>`:''}
   <p class="muted" style="font-size:12px;margin:10px 0 0">Витрата враховується за датою оплати. Залишок коштів з’явиться, коли додамо надходження від клієнтів.</p></div>`;
 }
-function invNew(){return{id:uid(),supplier:'',amount:'',purpose:'',category:'materials',orderId:'',number:'',files:[]}}
+function invNew(){return{id:uid(),supplier:'',amount:'',purpose:'',category:'materials',orderId:'',number:'',files:[],lines:[]}}
+function vInvLines(d){
+  return`<div class="stack"><div><b style="font-size:14px">Що замовили</b> <span class="muted" style="font-size:12px">· необов’язково</span></div>
+  ${(d.lines||[]).map((l,n)=>`<div class="line stack" style="margin:0"><label>Позиція<select data-il="${n}" data-k="ref">${rvOpts(l.ref||'').replace('>Оберіть<','>Своїми словами<')}</select></label>
+   ${l.ref?'':`<label>Назва<input data-il="${n}" data-k="text" value="${esc(l.text||'')}" placeholder="Наприклад: скоби"></label>`}
+   <div class="grid2"><label>Кількість<input type="number" inputmode="decimal" min="0" step="any" data-il="${n}" data-k="qty" value="${esc(l.qty??'')}"></label><label>Сума, ₴<input type="number" inputmode="decimal" min="0" step="0.01" data-il="${n}" data-k="sum" value="${esc(l.sum??'')}"></label></div>
+   <div class="row"><button class="btn g" data-a="ilDel" data-n="${n}">Прибрати позицію</button></div></div>`).join('')}
+  <button class="btn" data-a="ilAdd">+ Позиція</button></div>`;
+}
 function vInvEdit(){
-  const d=S.idraft,sup=[...new Set(Object.values(S.invoices||{}).map(x=>x.supplier).filter(Boolean))].sort();
+  const d=S.idraft,acc=role()==='accountant',sup=[...new Set(Object.values(S.invoices||{}).map(x=>x.supplier).filter(Boolean))].sort();
   const orders=Object.values(S.dv).filter(o=>!['cancelled','closed'].includes(o.status));
   return`<button class="btn g" data-a="invBack" style="padding-left:0">← Назад</button>
   <div class="sec stack"><h3>${S.invoices&&S.invoices[d.id]?'Рахунок':'Новий рахунок на оплату'}</h3>
-   <div><label for="if">Файли рахунку (PDF або фото)</label><div class="row" style="margin-top:6px">${d.files.map((f,i)=>{const u=fileUrl(f);return`<span class="row" style="gap:4px">${String(f.type).startsWith('image/')&&u?`<img src="${esc(u)}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:8px">`:'<span class="st r1">PDF</span>'}<button class="x" data-a="invFileDel" data-n="${i}" aria-label="Прибрати файл">×</button></span>`}).join('')}
-   <label class="btn" style="border:1.5px dashed var(--line);background:none">${S.iBusy?'Завантажую…':'+ Фото або PDF'}<input id="if" type="file" accept="image/*,application/pdf" multiple style="display:none"${S.iBusy?' disabled':''}></label></div></div>
+   <div><label for="if">Файли рахунку (PDF або фото)</label><div class="row" style="margin-top:6px">${d.files.map((f,i)=>{const u=fileUrl(f);return`<span class="row" style="gap:4px">${String(f.type).startsWith('image/')&&u?`<img src="${esc(u)}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:8px">`:'<span class="st r1">PDF</span>'}${acc?'':`<button class="x" data-a="invFileDel" data-n="${i}" aria-label="Прибрати файл">×</button>`}</span>`}).join('')}
+   ${acc?'':`<label class="btn" style="border:1.5px dashed var(--line);background:none">${S.iBusy?'Завантажую…':'+ Фото або PDF'}<input id="if" type="file" accept="image/*,application/pdf" multiple style="display:none"${S.iBusy?' disabled':''}></label>`}</div></div>
    <label>Постачальник<input data-v="supplier" list="sups" value="${esc(d.supplier)}" placeholder="Наприклад: Черкіс"><datalist id="sups">${sup.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>
-   <div class="grid2"><label>Сума, ₴<input data-v="amount" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(d.amount??'')}" style="font-size:20px;font-weight:600"></label><label>№ рахунку<input data-v="number" value="${esc(d.number)}" placeholder="Необов’язково"></label></div>
-   <label>Категорія<select data-v="category">${Object.entries(ICAT).map(([k,l])=>opt(k,l,d.category)).join('')}</select></label>
-   <label>Для замовлення<select data-v="orderId">${opt('','Загальні витрати',d.orderId)}${orders.map(o=>opt(o.id,'№ '+o.number+' · '+cname(o.clientId),d.orderId)).join('')}</select></label>
+   <div class="grid2"><label>Сума, ₴<input data-v="amount"${acc?' disabled':''} type="number" inputmode="decimal" min="0" step="0.01" value="${esc(d.amount??'')}" style="font-size:20px;font-weight:600"></label><label>№ рахунку<input data-v="number" value="${esc(d.number)}" placeholder="Необов’язково"></label></div>
+   ${acc?'':`<label>Категорія<select data-v="category">${Object.entries(ICAT).map(([k,l])=>opt(k,l,d.category)).join('')}</select></label>
+   <label>Для замовлення<select data-v="orderId">${opt('','Загальні витрати',d.orderId)}${orders.map(o=>opt(o.id,'№ '+o.number+' · '+cname(o.clientId),d.orderId)).join('')}</select></label>`}
    <label>Що купуємо<input data-v="purpose" value="${esc(d.purpose)}" placeholder="Наприклад: коробки 760, 200 шт"></label>
+   ${vInvLines(d)}
    <div id="msg"></div>
    <button class="btn p full" data-a="invSave" style="min-height:52px">${S.invoices&&S.invoices[d.id]?'Зберегти':'Надіслати на погодження'}</button>
   </div>`;
@@ -1176,13 +1220,14 @@ async function invSave(){
   if(!String(d.supplier).trim())return fail('Вкажіть постачальника.');
   if(!(+d.amount>0))return fail('Вкажіть суму.');
   if(S.iBusy)return fail('Зачекайте, файл ще завантажується.');
-  try{const r=await api('invSave',{doc:d});S.invoices={...S.invoices,[r.doc.id]:r.doc};S.idraft=null;S.view='inv';S.invF=r.doc.status==='new'&&canApprove()?'new':S.invF;toast(r.doc.status==='new'?'Рахунок надіслано на погодження':'Збережено');render();window.scrollTo(0,0)}
+  if(!String(d.purpose||'').trim()&&(d.lines||[]).length)d.purpose=d.lines.map(lineName).filter(x=>x!=='Без назви').join(', ').slice(0,200);
+  try{const r=await api('invSave',{doc:d});setStock(r.stock);S.invoices={...S.invoices,[r.doc.id]:r.doc};S.idraft=null;S.view='inv';S.invF=r.doc.status==='new'&&canApprove()?'new':S.invF;toast(r.doc.status==='new'?'Рахунок надіслано на погодження':'Збережено');render();window.scrollTo(0,0)}
   catch(er){fail(esc(er.detail||errText(er)))}
 }
 async function invAct(id,act){
   const reason=act==='reject'?($('#rj-'+id)?.value||'').trim():'';
-  try{const r=await api('invAct',{id,act,reason,date:today()});S.invoices={...S.invoices,[id]:r.doc};S.ui={};
-    toast({send:'Передано бухгалтеру',paid:'Позначено як оплачене',received:'Товар отримано',reject:'Рахунок відхилено',reopen:'Повернуто на погодження'}[act]||'Готово');render()}
+  try{const r=await api('invAct',{id,act,reason,date:today()});setStock(r.stock);S.invoices={...S.invoices,[id]:r.doc};S.ui={};
+    toast({send:'Передано бухгалтеру',paid:'Позначено як оплачене',received:'Товар отримано',unreceived:'Позначку скасовано',reject:'Рахунок відхилено',reopen:'Повернуто на погодження'}[act]||'Готово');render()}
   catch(er){toast(er.detail||errText(er));try{await loadAll()}catch(e){}render()}
 }
 
@@ -1291,13 +1336,19 @@ M.addEventListener('click',async e=>{
     case'bCancel':S.bdraft=null;render();break;
     case'bSave':a.disabled=true;await bSave();break;
     case'payNew':S.mdraft=mNew('in',{orderId:k.id,category:'client',amount:k.n&&+k.n>0?k.n:''});render();break;
-    case'fixOpen':{const x=S[k.c][k.id];S.fix[k.id]={qty:x.qty,date:x.date,ttn:x.ttn||'',ply:x.ply||'sub',sum:x.sum||''};S.ui={['e'+k.id]:true};render();break}
+    case'fixOpen':{const x=S[k.c][k.id];S.fix[k.id]={qty:x.qty,date:x.date,ttn:x.ttn||'',ply:x.ply||'sub',sum:x.sum||'',invoiceId:x.invoiceId||''};S.ui={['e'+k.id]:true};render();break}
     case'fixClose':delete S.fix[k.id];S.ui={};render();break;
     case'fixPly':S.fix[k.id].ply=k.k;render();break;
     case'fixSave':a.disabled=true;await fixSave(k.c,k.id);break;
     case'recPly':S.rec.ply=k.k;render();break;
     case'rcvPly':S.rcv[k.id].ply=k.k;render();break;
     case'rcvSave':a.disabled=true;await rcvSave(k.id);break;
+    case'rcvLink':a.disabled=true;await rcvLink(k.id);a.disabled=false;break;
+    case'rcvAll':S.rcv[k.id].all=k.k;render();break;
+    case'rcvLine':setRV(S.rcv[k.id],k.k);S.rcv[k.id].qty=k.n;render();break;
+    case'recAll':S.rec.all=k.k;render();break;
+    case'ilAdd':S.idraft.lines=[...(S.idraft.lines||[]),{id:uid(),ref:'',text:'',qty:'',sum:''}];render();break;
+    case'ilDel':S.idraft.lines.splice(+k.n,1);render();break;
     case'invNew':S.idraft=invNew();S.view='invEdit';render();window.scrollTo(0,0);break;
     case'invEdit':S.idraft=JSON.parse(JSON.stringify(S.invoices[k.id]));S.view='invEdit';render();window.scrollTo(0,0);break;
     case'invBack':S.idraft=null;S.view='inv';render();break;
@@ -1314,7 +1365,7 @@ M.addEventListener('click',async e=>{
     case'invShow':S.view='inv';S.invF='all';S.invOpen=k.id;S.ui=k.t==='rc'?{['rc'+k.id]:true}:{};render();{const b=document.getElementById('inv-'+k.id);if(b)b.scrollIntoView({block:'center'})}break;
     case'recTile':Object.assign(S.rec,{orderId:k.id,itemId:k.i,msg:'',over:false,last:null});render();break;
     case'recClr':S.rec.qty='';S.rec.over=false;render();break;
-    case'recUndo':{const l=S.rec.last;a.disabled=true;await del(l.col,l.id);S.rec.last=null;S.rec.msg='';S.rec.qty=String(l.qty);toast('Запис скасовано');render();break}
+    case'recUndo':{const l=S.rec.last;a.disabled=true;const inv=l.col==='receipts'&&(S.receipts[l.id]||{}).invoiceId;await del(l.col,l.id);if(inv)await syncGoods(inv);S.rec.last=null;S.rec.msg='';S.rec.qty=String(l.qty);toast('Запис скасовано');render();break}
     case'ui':S.ui={...S.ui,[k.k]:!S.ui[k.k]};if(k.k==='mset')S.msd=null;render();break;
     case'edit':{const o=S.dv[S.id];S.draft=JSON.parse(JSON.stringify(o));['base','made','shippedTot','sh','pr'].forEach(k=>delete S.draft[k]);S.draft.status=o.base;S.draft.payment=S.draft.payment||{prepayPct:'',deferDays:''};S.orig=JSON.stringify(cleanSch(o.schedule));S.view='edit';render();window.scrollTo(0,0);break}
     case'cancelEdit':S.view=S.orders[d.id]?'order':'list';S.id=d.id;S.draft=null;render();break;
@@ -1347,7 +1398,7 @@ M.addEventListener('click',async e=>{
     case'recPick':if(!S.rec)recInit();S.view='rec';Object.assign(S.rec,{t:'ship',orderId:k.id,itemId:k.i,qty:k.n,msg:'',over:false});render();window.scrollTo(0,0);break;
     case'recPhotoDel':S.rec.photo='';S.rec.photoType='';render();break;
     case'recSave':if(!S.rec.busy)recSave();break;
-    case'recDel':await del(k.c,k.id);S.ui={};toast('Запис видалено');render();break;
+    case'recDel':{const inv=k.c==='receipts'&&(S.receipts[k.id]||{}).invoiceId;await del(k.c,k.id);if(inv)await syncGoods(inv)}S.ui={};toast('Запис видалено');render();break;
     case'refDel':{const{col,obj}=S.refEdit;await del(col,obj.id);S.refEdit=null;toast('Видалено');render();break}
   }}catch(er){render()}
 });
@@ -1374,6 +1425,7 @@ function onField(e){
   if(S.cimp&&el.dataset.im!==undefined){S.cimp[el.dataset.im]=v;return}
   if(S.cimp&&el.dataset.ip!==undefined){S.cimp.map[[...new Set(S.cimp.rows.map(r=>r.prod))][+el.dataset.ip]]=v;return}
   if(el.dataset.fx!==undefined){const f=S.fix[el.dataset.fx];if(f)f[el.dataset.k]=v;return}
+  if(el.dataset.il!==undefined){const l=S.idraft&&S.idraft.lines[+el.dataset.il];if(l){l[el.dataset.k]=v;if(el.dataset.k==='ref'&&e.type==='change')render()}return}
   if(el.dataset.r2!==undefined){const f=S.rcv[el.dataset.r2];if(f){if(el.dataset.k==='rv'){setRV(f,v);if(e.type==='change')render()}else f[el.dataset.k]=v}return}
   if(el.dataset.v!==undefined&&S.idraft){S.idraft[el.dataset.v]=v;return}
   if(el.id==='ph'){if(e.type==='change')recPhoto(el.files[0]);return}
