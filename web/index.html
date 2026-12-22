@@ -21,6 +21,11 @@ textarea{min-height:72px;resize:vertical}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .muted{color:var(--mute)}.pad{padding:16px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.pick{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);padding:8px 12px;text-align:left;font-size:16px;color:var(--ink);cursor:pointer}
+label>.pick{margin-top:4px}.pick span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.pick::after{content:'';flex:none;width:7px;height:7px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg) translate(-2px,-2px)}.pick:disabled{opacity:.6}
+.sheet{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center}
+.sheet>div{width:100%;max-width:520px;max-height:75%;overflow-y:auto;overscroll-behavior:contain;background:var(--bg);color:var(--ink);border-radius:20px 20px 0 0;padding:14px 12px calc(12px + env(safe-area-inset-bottom))}
+.sheet h3{padding:0 8px 8px}.sheet button{display:block;width:100%;min-height:48px;border:0;border-radius:12px;background:none;text-align:left;padding:10px 12px;font-size:16px;cursor:pointer}.sheet button.on{background:var(--bg2);font-weight:600}.sheet button.no{text-align:center;color:var(--acc)}
 </style>
 </head>
 <body>
@@ -211,7 +216,7 @@ async function loadAll(){
   ['clients','products','orders','production','shipments','invoices','receipts','money','billing','settings','materials','cards','stockdocs'].forEach(c=>{S[c]=Object.fromEntries((r[c]||[]).map(x=>[x.id,x]))});
   S.photos={...S.photos,...(r.photos||{})};setStock(r.stock);Object.keys(S.ready).forEach(k=>S.ready[k]=true);S.err='';
 }
-function refresh(){if(S.view==='edit'||S.view==='invEdit'||S.view==='clientEdit'||S.view==='cardEdit'||S.cimp||S.sdraft||S.matd||S.refEdit||S.mdraft||S.bdraft||S.msd)return;if(S.view==='rec'&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#main input,#main select'))return;render()}
+function refresh(){if(sheet||S.view==='edit'||S.view==='invEdit'||S.view==='clientEdit'||S.view==='cardEdit'||S.cimp||S.sdraft||S.matd||S.refEdit||S.mdraft||S.bdraft||S.msd)return;if(S.view==='rec'&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#main input,#main select'))return;render()}
 
 function banner(){
   if(S.err)return`<div class="banner bad">${esc(S.err)}</div>`;
@@ -1386,6 +1391,27 @@ function onField(e){
 }
 M.addEventListener('input',onField);M.addEventListener('change',onField);
 const mo=new MutationObserver(()=>updChk());mo.observe(M,{childList:true});
+
+/* Списки вибору: системне вікно <select> відкривається не на всіх телефонах, тому показуємо власне. Сам select лишається прихованим і зберігає значення. */
+let sheet=null;
+const closeSheet=()=>{if(sheet){sheet.remove();sheet=null}};
+function pickers(){M.querySelectorAll('select:not([hidden])').forEach(sel=>{
+  const b=document.createElement('button'),t=document.createElement('span');b.type='button';b.className='pick';b.disabled=sel.disabled;
+  t.textContent=sel.options[sel.selectedIndex]?.text||'';b.append(t);sel.hidden=true;sel.after(b);
+  b.addEventListener('click',e=>{e.preventDefault();openSheet(sel,t,b)});
+})}
+function openSheet(sel,t,b){
+  closeSheet();
+  const box=document.createElement('div'),lab=sel.closest('label'),title=(lab&&[...lab.childNodes].find(n=>n.nodeType===3&&n.textContent.trim())?.textContent.trim())||'Виберіть';
+  sheet=document.createElement('div');sheet.className='sheet';box.setAttribute('role','dialog');box.setAttribute('aria-label',title);
+  const h=document.createElement('h3');h.textContent=title;box.append(h);
+  const add=(text,cls,on)=>{const o=document.createElement('button');o.type='button';o.textContent=text;o.className=cls;o.addEventListener('click',on);box.append(o);return o};
+  [...sel.options].forEach((o,i)=>{if(!o.disabled)add(o.text,i===sel.selectedIndex?'on':'',()=>{closeSheet();if(i===sel.selectedIndex)return;sel.selectedIndex=i;t.textContent=o.text;sel.dispatchEvent(new Event('input',{bubbles:true}));sel.dispatchEvent(new Event('change',{bubbles:true}))})});
+  add('Закрити','no',closeSheet);
+  sheet.addEventListener('click',e=>{if(e.target===sheet)closeSheet()});sheet.append(box);document.body.append(sheet);
+  box.querySelector('.on')?.scrollIntoView({block:'nearest'});
+}
+new MutationObserver(pickers).observe(M,{childList:true,subtree:true});
 
 const TG=window.Telegram&&Telegram.WebApp;
 async function start(){
