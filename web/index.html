@@ -1031,9 +1031,23 @@ function todo(){
     if(p.debt>.5)add('Оплата клієнта','№ '+esc(o.number)+', борг '+money(p.debt),'Внести',A('oPay',o.id,`data-n="${Math.round(p.debt)}"`))});
   return L;
 }
+/* Зроблено за день: за датою, вказаною в записі. Без грошей. */
+function vDay(){
+  const off=S.dayOff||0,dt=new Date(today()+'T12:00:00Z');dt.setUTCDate(dt.getUTCDate()-off);const day=dt.toISOString().slice(0,10);
+  const of=col=>Object.values(S[col]||{}).filter(x=>x.date===day).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)),total=l=>l.reduce((s,x)=>s+(+x.qty||0),0);
+  const group=(list,key)=>{const g={};list.forEach(x=>{const k=key(x),e=g[k]||(g[k]={qty:0,who:new Set(),ttn:new Set()});e.qty+=+x.qty||0;if(x.authorName)e.who.add(x.authorName);if(x.ttn)e.ttn.add(x.ttn)});return Object.entries(g)};
+  const ord=x=>S.orders[x.orderId]||{};
+  const made=of('production'),sent=of('shipments'),came=of('receipts');
+  const line=(name,sub,val)=>`<div class="ref"><div><div>${esc(name)}</div>${sub?`<div class="muted" style="font-size:13px">${esc(sub)}</div>`:''}</div><b style="white-space:nowrap">${val}</b></div>`;
+  const part=(title,sum,rows)=>`<div style="margin-top:10px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>${title}</b><b>${sum}</b></div>${rows||'<p class="muted" style="margin:0;font-size:13px">нічого не записано</p>'}</div>`;
+  return`<section class="blk"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:center"><h3 style="margin:0">Зроблено ${off===0?'сьогодні':off===1?'вчора':fmtD(day)}</h3><div class="row" style="flex-wrap:nowrap;gap:6px"><button class="btn" data-a="dayNav" data-n="1" aria-label="Попередній день">‹</button><button class="btn" data-a="dayNav" data-n="-1" aria-label="Наступний день"${off?'':' disabled style="opacity:.35"'}>›</button></div></div>
+  ${part('Зібрано',num(total(made))+' шт',group(made,x=>iname(ord(x),x.itemId)).map(([n,e])=>line(n,[...e.who].join(', '),num(e.qty)+' шт')).join(''))}
+  ${part('Відвантажено',num(total(sent))+' шт',group(sent,x=>'№ '+(ord(x).number||'?')+' · '+cname(ord(x).clientId)).map(([n,e])=>line(n,[e.ttn.size?'ТТН '+[...e.ttn].join(', '):'',...e.who].filter(Boolean).join(' · '),num(e.qty)+' шт')).join(''))}
+  ${part('Прийшло',came.length?'':'—',came.map(r=>line(rName(r),[r.supplier,r.authorName].filter(Boolean).join(' · '),qtyF(r.qty)+' '+esc(rUnit(r)))).join(''))}</section>`;
+}
 function vHome(){
   const own=role()==='owner',L=todo(),all=S.ui.todo;
-  let h=vHero();
+  let h=vHero()+vDay();
   if(L.length)h+=`<section class="blk"><h3>Чекають на вас</h3>${(all?L:L.slice(0,4)).join('')}${L.length>4?`<button class="btn g" data-a="ui" data-k="todo" style="padding-left:0">${all?'Згорнути':'Показати ще '+(L.length-4)}</button>`:''}</section>`;
   const act=Object.values(S.dv).filter(o=>ACTIVE.includes(o.status)&&o.status!=='shipped').map(o=>({o,t:totals(o)})).sort((a,b)=>(a.t.next?.date||'9')<(b.t.next?.date||'9')?-1:1);
   if(act.length)h+=`<section class="blk"><h3>Замовлення в роботі</h3>${act.slice(0,5).map(({o,t})=>`<button class="og" data-a="open" data-id="${esc(o.id)}"><span class="t"><b>№ ${esc(o.number)} · ${esc(cname(o.clientId))}</b><small style="white-space:nowrap">${o.dueDate?'до '+fmtD(o.dueDate):''}</small></span>${strip(o,t)}<small>${esc(nextStep(o,t))}</small></button>`).join('')}${act.length>5?`<button class="btn g" data-a="go" data-v="list" style="padding-left:0">Усі замовлення ›</button>`:''}</section>`;
@@ -1520,6 +1534,7 @@ M.addEventListener('click',async e=>{
     case'stNew':S.sdraft={id:uid(),kind:k.k,materialId:S.materials[S.matOpen]?S.matOpen:'',qty:'',date:today(),note:''};render();window.scrollTo(0,0);break;
     case'stCancel':S.sdraft=null;render();break;
     case'stSave':a.disabled=true;await stSave();a.disabled=false;break;
+    case'dayNav':S.dayOff=Math.max(0,(S.dayOff||0)+ +k.n);render();break;
     case'prodOpen':S.prodOpen=S.prodOpen===k.id?null:k.id;render();break;
     case'matOpen':{if(S.matOpen===k.id){S.matOpen=null;render();break}S.matOpen=k.id;S.moves=null;render();const id=k.id;try{const r=await api('moves',{id});if(S.matOpen===id){S.moves=r.moves||[];if(!S.sdraft&&!S.matd&&S.view==='stock')render()}}catch(er){toast(errText(er))}break}
     case'matNew':S.matd={id:uid(),name:'',unit:'шт',kind:''};render();window.scrollTo(0,0);break;
