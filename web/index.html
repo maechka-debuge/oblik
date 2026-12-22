@@ -1164,6 +1164,30 @@ function salePrice(pid){
   return it?+it.price:+(S.products[pid]||{}).price||0;
 }
 const pctS=(a,b)=>b?(Math.round(a/b*1000)/10).toLocaleString('uk-UA')+'%':'—';
+/* Зведення по виробах: комплекти, готові, лишилось відвантажити і зібрати — разом і по замовленнях. */
+function prodSummary(){
+  const P={},g=id=>P[id]||(P[id]={id,kits:0,ready:0,ship:0,make:0,orders:[]});
+  Object.values(S.dv).filter(o=>!['draft','cancelled'].includes(o.status)).forEach(o=>{
+    const by={};
+    (o.items||[]).forEach(it=>{const x=by[it.productId]||(by[it.productId]={qty:0,made:0,sh:0,ready:0,ship:0,make:0}),m=madeOf(o,it.id),v=shipOf(o,it.id),q=+it.qty||0,act=canRec(o);
+      x.qty+=q;x.made+=m;x.sh+=v;x.ready+=m-v;if(act){x.ship+=Math.max(0,q-v);x.make+=Math.max(0,q-m)}});
+    Object.entries(by).forEach(([pid,x])=>{if(!x.ready&&!x.ship&&!x.make)return;const p=g(pid);p.ready+=x.ready;p.ship+=x.ship;p.make+=x.make;p.orders.push({o,...x})});
+  });
+  Object.keys(S.products).forEach(pid=>{const q=+((S.stock[kitMat(pid)]||{}).qty||0);if(q||P[pid])g(pid).kits=q});
+  return Object.values(P).sort((a,b)=>b.ship-a.ship||pname(a.id).localeCompare(pname(b.id),'uk'));
+}
+function vProducts(){
+  const L=prodSummary();
+  if(!L.length)return'<div class="sec"><h3>Вироби</h3><p class="muted" style="margin:0">Немає ні замовлень у роботі, ні готових виробів, ні комплектів.</p></div>';
+  const cell=(t,v,red)=>`<div><small>${t}</small><strong style="${red?'color:var(--red)':''}">${num(v)}</strong></div>`;
+  const four=x=>`<div class="kpi" style="margin:8px 0 0">${cell('Комплектів на складі',x.kits,x.kits<0)}${cell('Готові до відвантаження',x.ready,x.ready<0)}${cell('Лишилось відвантажити',x.ship)}${cell('Лишилось зібрати',x.make)}</div>`;
+  const sum=k=>L.reduce((s,x)=>s+x[k],0);
+  return(L.length>1?`<div class="sec"><h3>Усі вироби разом, шт</h3>${four({kits:sum('kits'),ready:sum('ready'),ship:sum('ship'),make:sum('make')})}</div>`:'')
+  +L.map(p=>{const buy=Math.max(0,p.make-Math.max(0,p.kits)),op=S.prodOpen===p.id;
+    return`<div class="sec"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h3>${esc(pname(p.id))}</h3>${buy?`<span class="st r6">докупити ${num(buy)} компл.</span>`:''}</div>${four(p)}
+    ${p.orders.length?`<button class="btn g" data-a="prodOpen" data-id="${esc(p.id)}" aria-expanded="${op}" style="padding-left:0">По замовленнях · ${p.orders.length} ${op?'▴':'▾'}</button>`:''}
+    ${op?p.orders.sort((a,b)=>(+a.o.number||0)-(+b.o.number||0)).map(r=>`<div class="ref" data-a="open" data-id="${esc(r.o.id)}" style="cursor:pointer"><div><div>№ ${esc(r.o.number)} · ${esc(cname(r.o.clientId))}</div><div class="muted" style="font-size:13px">замовлено ${num(r.qty)} · зібрано ${num(r.made)} · відвантажено ${num(r.sh)}</div></div><div style="text-align:right;flex:none"><b style="white-space:nowrap">${num(r.ship)} шт</b><div class="muted" style="font-size:12px">відвантажити</div></div></div>`).join(''):''}</div>`}).join('');
+}
 function vStock(){
   const n=needs(),ids=[...new Set([...Object.keys(S.materials),...Object.keys(S.stock),...Object.keys(n)])].filter(id=>S.materials[id]||(S.stock[id]&&+S.stock[id].qty)||n[id]).sort((a,b)=>matName(a).localeCompare(matName(b),'uk'));
   const qty=id=>+((S.stock[id]||{}).qty||0),val=ids.reduce((s,id)=>s+Math.max(0,qty(id))*(matPrice(id)||0),0);
@@ -1171,8 +1195,7 @@ function vStock(){
   if(S.sdraft)h+=vStockForm();else if(S.matd)h+=vMatForm();
   else h+=`<div class="row" style="margin-bottom:12px"><button class="btn p" data-a="stIn" style="flex:1 1 100%">+ Прихід</button><button class="btn" data-a="stNew" data-k="count" style="flex:1 1 auto">Інвентаризація</button><button class="btn" data-a="stNew" data-k="scrap" style="flex:1 1 auto">Брак, списання</button></div>`;
   if(own()&&ids.length)h+=`<div class="kpi" style="margin-top:0"><div><small>Матеріалів на складі на суму</small><strong>${money(val)}</strong></div><div><small>Позицій докупити</small><strong>${ids.filter(id=>(n[id]||0)>qty(id)).length}</strong></div></div>`;
-  const rd=readyStock(),rIds=Object.keys(rd).filter(id=>rd[id].qty>0);
-  h+=`<div class="sec"><h3>Готова продукція</h3>${rIds.length?rIds.map(id=>`<div class="ref"><div><div>${esc(pname(id))}</div><div class="muted" style="font-size:13px">${esc(rd[id].orders.join(' · '))}</div></div><b>${num(rd[id].qty)} шт</b></div>`).join(''):'<p class="muted" style="margin:0">Готових, ще не відвантажених виробів немає.</p>'}</div>`;
+  if(!S.sdraft&&!S.matd)h+=vProducts();
   if(own())h+='<button class="btn full" data-a="go" data-v="cards" style="margin-bottom:12px">Техкарти і собівартість</button>';
   h+=`<div class="sec"><div class="row" style="justify-content:space-between"><h3>Матеріали · ${ids.length}</h3>${own()?'<button class="btn g" data-a="matNew" style="padding-right:0">+ Матеріал</button>':''}</div>
   ${ids.length?ids.map(id=>{const m=S.materials[id],q=qty(id),nd=n[id]||0,buy=Math.max(0,nd-q),low=m&&+m.min>0&&q<+m.min,u=matUnit(id),op=S.matOpen===id;
@@ -1497,6 +1520,7 @@ M.addEventListener('click',async e=>{
     case'stNew':S.sdraft={id:uid(),kind:k.k,materialId:S.materials[S.matOpen]?S.matOpen:'',qty:'',date:today(),note:''};render();window.scrollTo(0,0);break;
     case'stCancel':S.sdraft=null;render();break;
     case'stSave':a.disabled=true;await stSave();a.disabled=false;break;
+    case'prodOpen':S.prodOpen=S.prodOpen===k.id?null:k.id;render();break;
     case'matOpen':{if(S.matOpen===k.id){S.matOpen=null;render();break}S.matOpen=k.id;S.moves=null;render();const id=k.id;try{const r=await api('moves',{id});if(S.matOpen===id){S.moves=r.moves||[];if(!S.sdraft&&!S.matd&&S.view==='stock')render()}}catch(er){toast(errText(er))}break}
     case'matNew':S.matd={id:uid(),name:'',unit:'шт',kind:''};render();window.scrollTo(0,0);break;
     case'matEdit':S.matd={...S.materials[k.id]};render();window.scrollTo(0,0);break;
