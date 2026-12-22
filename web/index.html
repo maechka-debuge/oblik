@@ -109,6 +109,8 @@ details summary{cursor:pointer;font-weight:500;font-size:15px;min-height:32px}
 .qty input{border:0;background:none;text-align:center;font-size:72px;font-weight:500;letter-spacing:-3px;line-height:1;height:88px;padding:0;-moz-appearance:textfield;appearance:textfield}
 .qty input::-webkit-inner-spin-button,.qty input::-webkit-outer-spin-button{appearance:none;margin:0}
 .qty .c{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}.qty .c button{height:46px;border:0;border-radius:12px;background:var(--bg);font-weight:500;padding:0;cursor:pointer}
+.doch{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;width:100%;background:none;border:0;padding:0;text-align:left;color:var(--ink);font:inherit;cursor:pointer}.doch>span{display:flex;flex-direction:column;gap:2px;min-width:0}.doch small{color:var(--mute);font-size:13px}.doch .r{align-items:flex-end;flex-shrink:0}.doch .r b{white-space:nowrap}
+.tk{margin-left:4px;padding-left:12px;border-left:2px solid var(--line)}.tk.root{margin-top:10px}.tn{position:relative;padding:5px 0;font-size:14px}.tn:before{content:'';position:absolute;left:-12px;top:15px;width:8px;border-top:2px solid var(--line)}.tn .th{display:flex;justify-content:space-between;gap:8px}.tn .th b{font-weight:500;white-space:nowrap}.tn small{display:block;color:var(--mute);font-size:12px}.tn a{color:var(--acc)}.tl-a{background:none;border:0;padding:2px 0;color:var(--acc);font:inherit;cursor:pointer;text-align:left}
 .eff{font-size:15px;margin-bottom:12px}.eff b{font-weight:500;display:block}.eff span{color:var(--mute);display:block}
 .undo{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:52px;padding:4px 4px 4px 16px;border-radius:14px;background:var(--grnbg);color:var(--grn);margin-bottom:12px;font-weight:500}.undo .btn{color:inherit;text-decoration:underline;text-underline-offset:3px;padding:0 12px}
 .save{min-height:58px;font-size:18px;border-radius:16px}
@@ -216,18 +218,18 @@ async function loadAll(){
   ['clients','products','orders','production','shipments','invoices','receipts','money','billing','settings','materials','cards','stockdocs'].forEach(c=>{S[c]=Object.fromEntries((r[c]||[]).map(x=>[x.id,x]))});
   S.photos={...S.photos,...(r.photos||{})};setStock(r.stock);Object.keys(S.ready).forEach(k=>S.ready[k]=true);S.err='';
 }
-function refresh(){if(sheet||S.view==='edit'||S.view==='invEdit'||S.view==='clientEdit'||S.view==='cardEdit'||S.cimp||S.sdraft||S.matd||S.refEdit||S.mdraft||S.bdraft||S.msd)return;if(S.view==='rec'&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#main input,#main select'))return;render()}
+function refresh(){if(sheet||(document.activeElement&&document.activeElement.id==='dq')||S.view==='edit'||S.view==='invEdit'||S.view==='clientEdit'||S.view==='cardEdit'||S.cimp||S.sdraft||S.matd||S.refEdit||S.mdraft||S.bdraft||S.msd)return;if(S.view==='rec'&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#main input,#main select'))return;render()}
 
 function banner(){
   if(S.err)return`<div class="banner bad">${esc(S.err)}</div>`;
   return'';
 }
-function top(){const v=S.view,own=role()==='owner';if(v==='order'||v==='edit')return'list';if(v==='inv'||v==='invEdit')return own?'money':'inv';if(['stock','cards','cardEdit'].includes(v))return'stock';if(v==='rec')return role()==='worker'?'rec':'home';return['cal','refs','client','clientEdit'].includes(v)?'home':v}
+function top(){const v=S.view,own=role()==='owner';if(v==='order'||v==='edit')return'list';if(v==='inv'||v==='invEdit'||v==='docs')return own?'money':'inv';if(['stock','cards','cardEdit'].includes(v))return'stock';if(v==='rec')return role()==='worker'?'rec':'home';return['cal','refs','client','clientEdit'].includes(v)?'home':v}
 
 const NAV={home:['Сьогодні','<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/>'],list:['Замовлення','<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'],rec:['Записати','<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'],cal:['Календар','<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'],refs:['Довідники','<path d="M4 5h16v14H4z"/><path d="M4 9h16M9 9v10"/>'],stock:['Склад',''],money:['Гроші','<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/>'],inv:['Рахунки','<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>']};
 const tabs=()=>({owner:['home','list','stock','money'],manager:['home','list','stock','inv'],store:['home','list','stock','inv'],worker:['rec'],accountant:['inv']})[S.me&&S.me.role]||[];
 // Календар і довідники відкриваються з головної, щоб не перевантажувати нижнє меню.
-const extraViews=()=>({owner:['rec','inv','invEdit','cal','refs','client','clientEdit','cards','cardEdit'],manager:['rec','cal','refs','client','clientEdit'],store:['rec','cal','client']})[S.me&&S.me.role]||[];
+const extraViews=()=>({owner:['docs','rec','inv','invEdit','cal','refs','client','clientEdit','cards','cardEdit'],manager:['docs','rec','cal','refs','client','clientEdit'],store:['docs','rec','cal','client'],accountant:['docs']})[S.me&&S.me.role]||[];
 function gate(){
   const m={checking:'<p class="muted">Завантаження…</p>',
     nologin:'<div class="empty"><p><b>Відкрийте облік через Telegram-бота.</b></p><p>Щоб увійти з комп’ютера, напишіть боту команду /web і перейдіть за посиланням, яке він надішле.</p></div>',
@@ -243,10 +245,10 @@ function render(){
   nav.innerHTML=T.map(v=>`<button data-v="${v}" class="${v===top()?'on':''}"${v===top()?' aria-current="page"':''}>${NAV[v][0]}</button>`).join('');document.body.dataset.v=S.auth==='ok'?S.view:'';
   if(S.auth!=='ok'){$('#ttl').textContent='Облік';$('#main').innerHTML=gate();return}
 
-  $('#ttl').textContent={home:dayName(),stock:'Склад',cards:'Техкарти',cardEdit:'Техкарта',client:'Клієнт',clientEdit:'Картка клієнта',list:'Замовлення',order:S.orders[S.id]?'№ '+S.orders[S.id].number:'Замовлення',edit:S.draft&&S.orders[S.draft.id]?'Редагування':'Нове замовлення',rec:'Що зробили?',money:'Гроші',inv:'Рахунки',invEdit:'Рахунок',cal:'Календар',refs:'Довідники'}[S.view];
+  $('#ttl').textContent={home:dayName(),stock:'Склад',cards:'Техкарти',cardEdit:'Техкарта',client:'Клієнт',clientEdit:'Картка клієнта',list:'Замовлення',order:S.orders[S.id]?'№ '+S.orders[S.id].number:'Замовлення',edit:S.draft&&S.orders[S.draft.id]?'Редагування':'Нове замовлення',rec:'Що зробили?',money:'Гроші',inv:'Рахунки',invEdit:'Рахунок',docs:'Документи',cal:'Календар',refs:'Довідники'}[S.view];
   S.dv=Object.fromEntries(Object.values(S.orders).map(o=>[o.id,derive(o)]));S.ka=null;
   const loading=!Object.values(S.ready).every(Boolean);
-  $('#main').innerHTML=banner()+(loading&&S.view!=='edit'?'<p class="muted">Завантаження…</p>':({home:vHome,stock:vStock,cards:vCards,cardEdit:vCardEdit,client:vClient,clientEdit:vClientEdit,list:vList,order:vOrder,edit:vEdit,rec:vRec,money:vMoney,inv:vInv,invEdit:vInvEdit,cal:vCal,refs:vRefs})[S.view]());
+  $('#main').innerHTML=banner()+(loading&&S.view!=='edit'?'<p class="muted">Завантаження…</p>':({home:vHome,stock:vStock,cards:vCards,cardEdit:vCardEdit,client:vClient,clientEdit:vClientEdit,list:vList,order:vOrder,edit:vEdit,rec:vRec,money:vMoney,inv:vInv,docs:vDocs,invEdit:vInvEdit,cal:vCal,refs:vRefs})[S.view]());
 }
 
 /* ---------- list ---------- */
@@ -726,13 +728,13 @@ let alc=null;
 const ordKey=id=>{const o=S.orders[id]||{};return(o.date||'9')+'|'+String(+o.number||0).padStart(9,'0')};
 function allocate(){
   if(alc&&alc.m===S.money&&alc.b===S.billing&&alc.o===S.orders)return alc;
-  const share={},bill={},lines=[];
+  const share={},bill={},pays={},lines=[];
   Object.values(S.billing||{}).forEach(b=>billLines(b).forEach(l=>lines.push({b,orderId:l.orderId,client:billClient(b),left:+l.amount||0})));
   lines.sort((x,y)=>{const a=ordKey(x.orderId)+x.b.date,c=ordKey(y.orderId)+y.b.date;return a<c?-1:a>c?1:0});
   const kind=p=>p.billId&&S.billing[p.billId]?0:p.orderId?1:2;
   clientPays().sort((x,y)=>kind(x)-kind(y)||(x.date<y.date?-1:x.date>y.date?1:0)||(x.createdAt||0)-(y.createdAt||0)).forEach(p=>{
     let a=+p.amount||0;const sh=share[p.id]={},give=(orderId,v)=>{sh[orderId]=(sh[orderId]||0)+v;a-=v};
-    const fill=f=>lines.filter(f).forEach(l=>{const v=Math.min(a,l.left);if(v>0){l.left-=v;bill[l.b.id]=(bill[l.b.id]||0)+v;give(l.orderId,v)}});
+    const fill=f=>lines.filter(f).forEach(l=>{const v=Math.min(a,l.left);if(v>0){l.left-=v;bill[l.b.id]=(bill[l.b.id]||0)+v;const bp=pays[l.b.id]=pays[l.b.id]||{};bp[p.id]=(bp[p.id]||0)+v;give(l.orderId,v)}});
     const k=kind(p),b=k===0?S.billing[p.billId]:null,client=b?billClient(b):p.clientId||(S.orders[p.orderId]||{}).clientId||'';
     if(k===0){fill(l=>l.b.id===b.id);if(client)fill(l=>l.client===client)}
     else if(k===1)fill(l=>l.orderId===p.orderId);
@@ -744,7 +746,7 @@ function allocate(){
       if(!to)to=Object.values(S.orders).filter(o=>o.clientId===client&&o.status!=='cancelled').map(o=>o.id).sort((x,y)=>ordKey(x)<ordKey(y)?-1:1).pop();
       if(to)give(to,a)}
   });
-  return alc={m:S.money,b:S.billing,o:S.orders,share,bill};
+  return alc={m:S.money,b:S.billing,o:S.orders,share,bill,pays};
 }
 const billPaid=id=>allocate().bill[id]||0;
 const billLeft=b=>(+b.amount||0)-billPaid(b.id);
@@ -785,7 +787,7 @@ async function mSave(){
   try{await put('money',{...doc,billId:bill?bill.id:'',clientId:whole,taxId:d.kind==='out'&&d.category==='tax'?(d.taxId||mset().taxes[0]?.id||''):'',amount:Math.round(+d.amount*100)/100,orderId:d.kind==='transfer'||whole?'':bill?(billLines(bill)[0]||{}).orderId||'':String(d.orderId).startsWith('c:')?'':d.orderId,createdAt:d.createdAt||Date.now()});S.mdraft=null;toast('Збережено');render()}
   catch(er){fail(esc(errText(er)))}
 }
-const moneySeg=c=>`<div class="seg"><button data-a="go" data-v="money" class="${c==='money'?'on':''}">Рахунок і каса</button><button data-a="go" data-v="inv" class="${c==='inv'?'on':''}">Рахунки на оплату</button></div>`;
+const moneySeg=c=>`<div class="seg"><button data-a="go" data-v="money" class="${c==='money'?'on':''}">Рахунок і каса</button><button data-a="go" data-v="inv" class="${c==='inv'?'on':''}">На оплату</button><button data-a="go" data-v="docs" class="${c==='docs'?'on':''}">Документи</button></div>`;
 function vMoney(){
   const st=mset();
   if(!st.date||S.ui.mset)return moneySeg('money')+vMoneySettings(st);
@@ -882,6 +884,68 @@ async function bSave(){
   if(!lines.length){m.innerHTML='<div class="chk bad">Вкажіть суму хоча б по одному замовленню.</div>';return}
   try{await put('billing',{id:d.id,clientId:d.clientId,number:String(d.number||'').trim(),date:d.date,note:String(d.note||'').trim(),lines,amount:Math.round(lines.reduce((s,l)=>s+l.amount,0)*100)/100,createdAt:d.createdAt||Date.now()});S.bdraft=null;toast('Рахунок клієнту записано');render()}
   catch(er){m.innerHTML=`<div class="chk bad">${esc(errText(er))}</div>`}
+}
+
+/* ---------- documents: journals and trees ---------- */
+const DF={sup:{all:['Усі',()=>true],unpaid:['Не оплачені',x=>['new','sent'].includes(x.status)],wait:['Не отримані',x=>x.status!=='rejected'&&goodsOf(x)!=='full'],rejected:['Відхилені',x=>x.status==='rejected']},
+  cli:{all:['Усі',()=>true],unpaid:['Не оплачені',b=>billLeft(b)>.5],paid:['Оплачені',b=>billLeft(b)<=.5],nobill:['Без рахунку',()=>false]}};
+const tn=(title,sub,kids,extra)=>`<div class="tn"><div class="th"><span>${title}</span>${extra?`<b>${extra}</b>`:''}</div>${sub?`<small>${sub}</small>`:''}${kids?`<div class="tk">${kids}</div>`:''}</div>`;
+const tlink=(a,id,text,x='')=>`<button class="tl-a" data-a="${a}" data-id="${esc(id)}" ${x}>${text}</button>`;
+const files=x=>(x.files||[]).map((f,i)=>{const u=fileUrl(f);return u?`<a href="${esc(u)}" target="_blank" rel="noopener">${String(f.type).startsWith('image/')?'Фото':'PDF'} ${i+1}</a>`:''}).filter(Boolean).join(' · ');
+function supTree(x){
+  const g=goodsOf(x),acc=role()==='accountant',o=x.orderId&&S.dv[x.orderId],rc=invReceipts(x.id).sort((a,b)=>a.date<b.date?-1:1),f=files(x);
+  let h=tn('Подано',[esc(x.createdByName||''),fmtTs(x.createdAt)].filter(Boolean).join(' · '),f?tn('Файли: '+f):'');
+  if(x.status==='rejected')h+=tn('<span style="color:var(--red)">Відхилено</span>',esc(x.rejectReason||''));
+  else{
+    h+=tn(x.sentAt?'Погоджено, передано бухгалтеру':x.status==='new'?'Чекає погодження':'Без погодження',x.sentAt?fmtTs(x.sentAt):'');
+    h+=x.paidDate?tn('Оплата',fmtD(x.paidDate)+(x.paidByName?' · '+esc(x.paidByName):''),'',money(x.amount)):tn('<span class="muted">Не оплачено</span>');
+  }
+  const lines=(x.lines||[]).map(l=>tn(esc(lineName(l)),[+l.qty>0?'замовлено '+qtyF(l.qty)+(l.ref?' '+esc(rUnit(refObj(l.ref))):''):'',+l.sum>0?money(l.sum):'',!acc&&l.ref&&+l.qty>0?'прийшло '+qtyF(Math.min(gotOf(x.id,l.ref),+l.qty)):''].filter(Boolean).join(' · '))).join('');
+  const got=rc.map(r=>tn('Прихід '+fmtD(r.date),[esc(rName(r)),esc(r.authorName||'')].filter(Boolean).join(' · '),'',qtyF(r.qty)+' '+esc(rUnit(r)))).join('');
+  if(x.status!=='rejected'||rc.length)h+=tn(GST[g][0],'',(lines?tn('Позиції рахунку','',lines):'')+got);
+  if(o)h+=tn('Для замовлення','',tn(tlink('open',o.id,'№ '+esc(o.number)+' · '+esc(cname(o.clientId)))));
+  return h+`<div class="row" style="margin-top:8px">${tlink('invShow',x.id,'Відкрити рахунок ›')}</div>`;
+}
+function orderNode(o,share){
+  const sh=[...o.sh].sort((a,b)=>a.date<b.date?-1:1),q=totals(o).qty;
+  const ship=sh.map(x=>tn('Відвантаження '+fmtD(x.date),[(o.items||[]).length>1?esc(iname(o,x.itemId)):'',x.ttn?'ТТН '+esc(x.ttn):'',x.photo&&S.photos[x.photo]?`<a href="${esc(S.photos[x.photo])}" target="_blank" rel="noopener">фото</a>`:''].filter(Boolean).join(' · '),'',num(x.qty)+' шт')).join('');
+  return tn(tlink('open',o.id,'Замовлення № '+esc(o.number)),fmtD(o.date)+' · відвантажено '+num(o.shippedTot)+' з '+num(q),ship||tn('<span class="muted">Ще не відвантажували</span>'),share!==undefined?money(share):'');
+}
+function cliTree(b){
+  const c=billClient(b),mine=allocate().pays[b.id]||{},left=billLeft(b);
+  const pays=clientPays().filter(m=>mine[m.id]>0).sort((a,b)=>a.date<b.date?-1:1).map(m=>tn('Оплата '+fmtD(m.date),[m.wallet==='cash'?'у касу':'на рахунок',mine[m.id]<(+m.amount||0)-.5?'частка з '+money(m.amount):'',m.note?esc(m.note):''].filter(Boolean).join(' · '),'',money(mine[m.id]))).join('');
+  const L=billLines(b).map(l=>{const o=S.dv[l.orderId];return o?orderNode(o,l.amount):tn('Замовлення видалено','','',money(l.amount))}).join('');
+  return tn('Замовлення','',L)+tn(left<=.5?'Оплачено повністю':billPaid(b.id)>0?'Оплачено частково':'Не оплачено',left>.5?'лишилось '+money(left):'',pays)
+    +`<div class="row" style="margin-top:8px">${c&&S.clients[c]?tlink('cOpen',c,'Картка клієнта: оплатити, змінити ›'):''}</div>`;
+}
+/* Відвантажено, а рахунку клієнту немає (повністю або частково). */
+const noBill=()=>Object.values(S.dv).filter(o=>!['draft','cancelled'].includes(o.status)).map(o=>({o,p:orderPay(o)})).filter(x=>x.p.shippedSum-x.p.billed>.5);
+function docRow(id,title,sub,sum,badges,tree){
+  const on=S.docOpen===id;
+  return`<div class="card" style="cursor:default"><button class="doch" data-a="docOpen" data-id="${esc(id)}" aria-expanded="${on}"><span><b>${title}</b><small>${sub}</small></span><span class="r"><b>${sum}</b>${badges}</span></button>${on?`<div class="tk root">${tree()}</div>`:''}</div>`;
+}
+const badge=(t,c)=>`<span class="st ${c}">${t}</span>`;
+function docList(){
+  const t=S.docT,f=S.docF,q=String(S.docQ||'').trim().toLowerCase(),has=a=>!q||a.filter(Boolean).join(' ').toLowerCase().includes(q);
+  if(t==='sup'){
+    const l=Object.values(S.invoices||{}).filter(DF.sup[f][1]).filter(x=>has([x.supplier,x.number,x.purpose,x.amount,fmtD(x.paidDate||''),...(x.lines||[]).map(lineName)])).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+    return l.map(x=>{const[sl,sc]=IST[x.status==='received'?'paid':x.status]||IST.new,[gl,gc]=GST[goodsOf(x)];
+      return docRow(x.id,esc(x.supplier||'Постачальник не вказаний'),esc([fmtTs(x.createdAt),x.number?'№ '+x.number:'',x.purpose].filter(Boolean).join(' · ')),+x.amount>0?money(x.amount):'—',badge(sl,sc)+(x.status==='rejected'?'':badge(gl,gc)),()=>supTree(x))}).join('')||'<div class="empty">Нічого не знайдено.</div>';
+  }
+  if(f==='nobill')return noBill().filter(x=>has([cname(x.o.clientId),x.o.number])).map(({o,p})=>docRow(o.id,'Замовлення № '+esc(o.number),esc(cname(o.clientId))+' · відвантажено на '+money(p.shippedSum),money(p.shippedSum-p.billed),badge('Без рахунку','s2'),()=>orderNode(o))).join('')||'<div class="empty">На все відвантажене є рахунки.</div>';
+  const l=Object.values(S.billing||{}).filter(DF.cli[f][1]).filter(b=>has([cname(billClient(b)),b.number,billNums(b),b.amount,b.note])).sort((a,b)=>a.date<b.date?1:-1);
+  return l.map(b=>{const left=billLeft(b),[sl,sc]=left<=.5?['Оплачено','s4']:billPaid(b.id)>0?['Частково','s2']:['Не оплачено','r0'];
+    return docRow(b.id,esc(billName(b)),esc(cname(billClient(b))+' · '+fmtD(b.date)+' · '+billNums(b)),money(b.amount),badge(sl,sc),()=>cliTree(b))}).join('')||'<div class="empty">Нічого не знайдено.</div>';
+}
+function vDocs(){
+  const own=role()==='owner';
+  if(!own||!S.docT)S.docT=own&&S.docT==='cli'?'cli':'sup';
+  if(!DF[S.docT][S.docF])S.docF='all';
+  const src=S.docT==='sup'?Object.values(S.invoices||{}):Object.values(S.billing||{});
+  return(own?moneySeg('docs'):`<button class="btn g" data-a="go" data-v="inv" style="padding-left:0">← Рахунки</button>`)
+    +(own?`<div class="chips"><button class="chip${S.docT==='sup'?' on':''}" data-a="docT" data-k="sup">Постачальники</button><button class="chip${S.docT==='cli'?' on':''}" data-a="docT" data-k="cli">Покупці</button></div>`:'')
+    +`<input id="dq" type="search" value="${esc(S.docQ||'')}" placeholder="${S.docT==='sup'?'Пошук: постачальник, номер, товар':'Пошук: покупець, номер, замовлення'}" aria-label="Пошук документа" style="margin-bottom:10px">
+    <div class="chips" style="padding-top:0">${Object.entries(DF[S.docT]).map(([k,[l,fn]])=>`<button class="chip${S.docF===k?' on':''}" data-a="docF" data-k="${k}">${l} · ${k==='nobill'?noBill().length:src.filter(fn).length}</button>`).join('')}</div><div id="dlist">${docList()}</div>`;
 }
 
 /* ---------- home ---------- */
@@ -1295,7 +1359,7 @@ function invCard(x){
 function vInv(){
   const all=Object.values(S.invoices||{}).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
   if(!S.invF)S.invF=role()==='accountant'?'sent':canApprove()&&all.some(x=>x.status==='new')?'new':'all';
-  let h=(role()==='owner'?moneySeg('inv'):'')+(canSubmit()?`<button class="btn p full" data-a="invNew" style="margin-bottom:10px">+ Рахунок на оплату</button>`:'');
+  let h=(role()==='owner'?moneySeg('inv'):`<button class="btn full" data-a="go" data-v="docs" style="margin-bottom:10px">Документи: журнал і дерево ›</button>`)+(canSubmit()?`<button class="btn p full" data-a="invNew" style="margin-bottom:10px">+ Рахунок на оплату</button>`:'');
   if(canApprove()||role()==='accountant'){
     const due=all.filter(x=>x.status==='sent'),dueSum=due.reduce((s,x)=>s+(+x.amount||0),0),nw=all.filter(x=>x.status==='new');
     h+=role()==='accountant'?`<div class="kpi" style="margin-top:0"><div><small>Рахунків до оплати</small><strong>${due.length}</strong></div><div><small>На суму</small><strong>${money(dueSum)}</strong></div></div>`:`<div class="kpi" style="margin-top:0"><div><small>На погодженні</small><strong>${nw.length}</strong></div><div><small>До оплати</small><strong>${money(dueSum)}</strong></div></div>`;
@@ -1505,6 +1569,9 @@ M.addEventListener('click',async e=>{
     case'go':Object.assign(S,{mdraft:null,bdraft:null,msd:null,sdraft:null,matd:null,refEdit:null,view:k.v});if(k.v==='rec')recInit(k.t);render();window.scrollTo(0,0);break;
     case'oPay':S.id=k.id;S.view='order';S.ui={};S.mdraft=null;S.bdraft=null;if(k.t==='bill')S.bdraft=newBill(S.orders[k.id].clientId,k.id,k.id);else S.mdraft=payDraft(k.id,k.id);render();{const b=$('#bill');if(b)b.scrollIntoView({block:'start'})}break;
     case'invShow':S.view='inv';S.invF='all';S.invOpen=k.id;S.ui=k.t==='rc'?{['rc'+k.id]:true}:{};render();{const b=document.getElementById('inv-'+k.id);if(b)b.scrollIntoView({block:'center'})}break;
+    case'docT':S.docT=k.k;S.docF='all';S.docQ='';S.docOpen=null;render();break;
+    case'docF':S.docF=k.k;S.docOpen=null;render();break;
+    case'docOpen':S.docOpen=S.docOpen===k.id?null:k.id;$('#dlist').innerHTML=docList();break;
     case'recMode':Object.assign(S.rec,{mode:k.k,msg:'',over:false,last:null});render();break;
     case'recProd':Object.assign(S.rec,{productId:k.id,msg:'',over:false,last:null});render();break;
     case'recTile':Object.assign(S.rec,{orderId:k.id,itemId:k.i,msg:'',over:false,last:null});render();break;
@@ -1547,6 +1614,7 @@ M.addEventListener('click',async e=>{
   }}catch(er){render()}
 });
 function onField(e){
+  if(e.target.id==='dq'){S.docQ=e.target.value;$('#dlist').innerHTML=docList();return}
   const el=e.target,d=S.draft,v=el.value;
   if(el.id==='q'){const q=v.trim().toLowerCase();document.querySelectorAll('.card').forEach(c=>{c.style.display=c.dataset.s.includes(q)?'':'none'});return}
   if(el.dataset.rf!==undefined&&S.refEdit){S.refEdit.obj[el.dataset.rf]=v;return}
