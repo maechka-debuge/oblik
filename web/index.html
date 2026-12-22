@@ -109,7 +109,7 @@ details summary{cursor:pointer;font-weight:500;font-size:15px;min-height:32px}
 .qty input{border:0;background:none;text-align:center;font-size:72px;font-weight:500;letter-spacing:-3px;line-height:1;height:88px;padding:0;-moz-appearance:textfield;appearance:textfield}
 .qty input::-webkit-inner-spin-button,.qty input::-webkit-outer-spin-button{appearance:none;margin:0}
 .qty .c{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}.qty .c button{height:46px;border:0;border-radius:12px;background:var(--bg);font-weight:500;padding:0;cursor:pointer}
-.eff{font-size:15px;margin-bottom:12px}.eff b{font-weight:500;display:block}.eff span{color:var(--mute)}
+.eff{font-size:15px;margin-bottom:12px}.eff b{font-weight:500;display:block}.eff span{color:var(--mute);display:block}
 .undo{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:52px;padding:4px 4px 4px 16px;border-radius:14px;background:var(--grnbg);color:var(--grn);margin-bottom:12px;font-weight:500}.undo .btn{color:inherit;text-decoration:underline;text-underline-offset:3px;padding:0 12px}
 .save{min-height:58px;font-size:18px;border-radius:16px}
 </style>
@@ -416,11 +416,51 @@ async function save(){
 
 /* ---------- record ---------- */
 function recInit(t,orderId){
-  S.rec={t:t||'ship',orderId:orderId||'',itemId:'',qty:'',date:today(),ttn:'',note:'',photo:'',photoType:'',busy:false,msg:''};
+  S.rec={t:t||'ship',mode:orderId?'pick':'auto',productId:'',orderId:orderId||'',itemId:'',qty:'',date:today(),ttn:'',note:'',photo:'',photoType:'',busy:false,msg:''};
 }
 const RT={make:'Зібрали',ship:'Відвантажили',in:'Прийшло'};
+/* Виготовлення без вибору замовлення: черга за найближчою датою відвантаження. */
+const autoMake=R=>R.t==='make'&&R.mode!=='pick';
+function makeQueue(){
+  const Q={},next=(o,it)=>(o.schedule||[]).filter(r=>r.itemId===it.id&&(+r.shipped||0)<(+r.qty||0)).map(r=>r.date).sort()[0]||'9';
+  Object.values(S.dv).filter(canRec).forEach(o=>(o.items||[]).forEach(it=>{const left=(+it.qty||0)-madeOf(o,it.id);if(left>0)(Q[it.productId]=Q[it.productId]||[]).push({o,it,left,key:next(o,it)+'|'+ordKey(o.id)})}));
+  Object.values(Q).forEach(l=>l.sort((a,b)=>a.key<b.key?-1:1));return Q;
+}
+function makeSplit(list,q){
+  const parts=[];for(const x of list){if(q<=0)break;const v=Math.min(q,x.left);parts.push({...x,qty:v});q-=v}
+  if(q>0&&parts.length)parts.at(-1).qty+=q;
+  return parts;
+}
+function writeOff(productId,q,date){
+  const c=cardAt(productId,date||today()),L=c?c.lines||[]:[{materialId:'kit:'+productId,qty:1}],on=Object.keys(S.receipts).length||Object.keys(S.stockdocs).length;
+  const short=on?L.filter(l=>+((S.stock[l.materialId]||{}).qty||0)<q*(+l.qty||0)):[];
+  return`<span>Спишеться зі складу: ${esc(L.slice(0,2).map(l=>matName(l.materialId)+' '+qtyF(q*(+l.qty||0))+' '+matUnit(l.materialId)).join(', '))}${L.length>2?' і ще '+(L.length-2)+' за техкартою':''}.</span>${short.length?`<div class="chk warn">Не вистачає на складі: ${esc(short.slice(0,3).map(l=>matName(l.materialId)).join(', '))}${short.length>3?' та інші':''}</div>`:''}`;
+}
+function queueEff(R){
+  const list=makeQueue()[R.productId];if(!list)return'';
+  const q=Math.round(+R.qty)||0,total=list.reduce((s,x)=>s+x.left,0),line=(x,v)=>`<span>№ ${esc(x.o.number)}, ${esc(cname(x.o.clientId))}: <b style="display:inline">${num(v)} шт</b></span>`;
+  if(!q)return`<b>Черга замовлень</b>`+list.map(x=>line(x,x.left)).join('');
+  return`<b>Запишеться так</b>`+makeSplit(list,q).map(x=>line(x,x.qty)).join('')+(q>total?`<div class="chk warn">Це на ${num(q-total)} шт більше, ніж треба під замовлення.</div>`:'')+(role()==='worker'?'':writeOff(R.productId,q,R.date));
+}
+async function queueSave(){
+  const R=S.rec,fail=t=>{R.msg=`<div class="chk bad">${t}</div>`;render()},list=makeQueue()[R.productId],q=Math.round(+R.qty);
+  if(!list)return fail('Оберіть виріб.');if(!(q>0))return fail('Вкажіть кількість.');if(!R.date)return fail('Вкажіть дату.');
+  const total=list.reduce((s,x)=>s+x.left,0);
+  if(q>total&&!R.over){R.over=true;return fail(`Під замовлення треба ${num(total)} шт, а ви записуєте ${num(q)}. Якщо так і є (запас чи брак), натисніть «Записати» ще раз.`)}
+  R.busy=true;const done=[],at=Date.now();
+  for(const x of makeSplit(list,q)){
+    const doc={id:uid(),orderId:x.o.id,itemId:x.it.id,qty:x.qty,date:R.date,note:String(R.note||'').trim(),createdAt:at+done.length};
+    try{await put('production',doc)}catch(er){break}
+    done.push({id:doc.id,qty:x.qty,n:x.o.number});
+  }
+  R.busy=false;const saved=done.reduce((s,d)=>s+d.qty,0);
+  if(!done.length)return fail('Не вдалося зберегти. Перевірте зв’язок.');
+  Object.assign(R,{qty:saved<q?String(q-saved):'',note:'',over:false,msg:saved<q?`<div class="chk bad">Записано лише ${num(saved)} шт. Решту натисніть «Записати» ще раз.</div>`:'',last:{col:'production',ids:done.map(d=>d.id),qty:saved,text:'Записано '+num(saved)+' шт: '+done.map(d=>'№ '+d.n+' — '+num(d.qty)).join(', ')}});
+  render();window.scrollTo(0,0);
+}
 /* Що зміниться після запису: списання за техкартою або план відвантаження. */
 function recEff(R){
+  if(autoMake(R))return queueEff(R);
   const o=S.dv[R.orderId],it=o&&(o.items||[]).find(i=>i.id===R.itemId),q=+R.qty||0;if(!it)return'';
   if(R.t==='ship'){
     const due=o.schedule.filter(r=>r.itemId===it.id&&r.date<=today()).reduce((s,r)=>s+Math.max(0,(+r.qty||0)-(+r.shipped||0)),0),left=(+it.qty||0)-shipOf(o,it.id);
@@ -441,16 +481,28 @@ function vRec(){
   if(R.t==='in')return h+vReceiptForm(R)+vRecent('in')+vKits();
   const list=Object.values(S.dv).filter(canRec);
   if(!list.length)return h+`<div class="empty"><p><b>Немає прийнятих замовлень.</b></p><p>Записувати можна після того, як замовлення прийнято.</p></div>`;
+  const auto=autoMake(R);
+  if(R.t==='make')h+=`<div class="chips" style="padding-top:0"><button class="chip${auto?' on':''}" data-a="recMode" data-k="auto">По черзі</button><button class="chip${auto?'':' on'}" data-a="recMode" data-k="pick">Вибрати замовлення</button></div>`;
+  let cur=null,due=0;
+  if(auto){
+    const Q=makeQueue(),ids=Object.keys(Q).sort((a,b)=>Q[a][0].key<Q[b][0].key?-1:1);
+    if(!ids.length)return h+`<div class="empty"><p><b>Усе зібрано.</b></p><p>Зайве можна записати через «Вибрати замовлення».</p></div>`+vRecent(R.t);
+    if(!Q[R.productId])R.productId=ids[0];
+    const tot=id=>Q[id].reduce((s,x)=>s+x.left,0),sub=id=>'лишилось '+num(tot(id))+(Q[id].length>1?' · замовлень: '+Q[id].length:' · № '+Q[id][0].o.number);
+    if(ids.length<=6)h+=`<div class="tiles${ids.length===1?' one':''}">${ids.map(id=>`<button class="tile${id===R.productId?' on':''}" data-a="recProd" data-id="${esc(id)}" aria-pressed="${id===R.productId}"><b>${esc(pname(id))}</b><small>${esc(sub(id))}</small></button>`).join('')}</div>`;
+    else h+=`<label style="margin-bottom:14px">Виріб<select data-c="productId" data-re="1">${ids.map(id=>opt(id,pname(id)+' · '+sub(id),R.productId)).join('')}</select></label>`;
+  }else{
   const left=x=>(+x.it.qty||0)-(R.t==='ship'?shipOf(x.o,x.it.id):madeOf(x.o,x.it.id)),nd=o=>totals(o).next?.date||'9';
   let P=list.sort((a,b)=>nd(a)<nd(b)?-1:1).flatMap(o=>(o.items||[]).map(it=>({o,it})));
-  let cur=P.find(x=>x.o.id===R.orderId&&x.it.id===R.itemId)||P.find(x=>x.o.id===R.orderId);
+  cur=P.find(x=>x.o.id===R.orderId&&x.it.id===R.itemId)||P.find(x=>x.o.id===R.orderId);
   P=P.filter(x=>left(x)>0||x===cur);cur=cur||P[0];
   if(!cur)return h+`<div class="empty"><p><b>${R.t==='ship'?'Усе відвантажено.':'Усе зібрано.'}</b></p></div>`+vRecent(R.t);
   R.orderId=cur.o.id;R.itemId=cur.it.id;
   const sub=x=>'№ '+x.o.number+' · '+(R.t==='ship'?'готових '+num(madeOf(x.o,x.it.id)-shipOf(x.o,x.it.id)):'лишилось '+num(Math.max(0,left(x)))),clients=new Set(P.map(x=>x.o.clientId)).size>1;
   if(P.length<=6)h+=`<div class="tiles${P.length===1?' one':''}">${P.map(x=>`<button class="tile${x===cur?' on':''}" data-a="recTile" data-id="${esc(x.o.id)}" data-i="${esc(x.it.id)}" aria-pressed="${x===cur}"><b>${esc(pname(x.it.productId))}</b><small>${esc(sub(x))}${clients?'<br>'+esc(cname(x.o.clientId)):''}</small></button>`).join('')}</div>`;
   else h+=`<label style="margin-bottom:14px">Замовлення і виріб<select data-c="pair" data-re="1">${P.map(x=>opt(x.o.id+'|'+x.it.id,pname(x.it.productId)+' · '+sub(x)+' · '+cname(x.o.clientId),cur.o.id+'|'+cur.it.id)).join('')}</select></label>`;
-  const due=R.t==='ship'?cur.o.schedule.filter(r=>r.itemId===cur.it.id&&r.date<=t).reduce((s,r)=>s+Math.max(0,(+r.qty||0)-(+r.shipped||0)),0):0;
+  due=R.t==='ship'?cur.o.schedule.filter(r=>r.itemId===cur.it.id&&r.date<=t).reduce((s,r)=>s+Math.max(0,(+r.qty||0)-(+r.shipped||0)),0):0;
+  }
   h+=`<div class="qty"><div class="q"><button data-a="recAdd" data-n="-1" aria-label="Менше на один">−</button><input type="number" inputmode="numeric" min="0" data-c="qty" value="${esc(R.qty)}" placeholder="0" aria-label="Кількість, шт"><button data-a="recAdd" data-n="1" aria-label="Більше на один">+</button></div>
    <div class="c">${[5,10,20].map(n=>`<button data-a="recAdd" data-n="${n}">+${n}</button>`).join('')}<button data-a="recClr">Стерти</button></div>${due&&+R.qty!==due?`<button class="btn full" data-a="recDue" data-n="${due}" style="margin-top:8px;background:var(--bg)">За графіком: ${num(due)}</button>`:''}</div>
   <div class="eff" id="eff">${recEff(R)}</div>
@@ -480,6 +532,7 @@ async function recPhoto(f){
   R.busy=false;render();
 }
 async function recSave(){
+  if(autoMake(S.rec))return queueSave();
   const R=S.rec,o=S.dv[R.orderId],fail=t=>{R.msg=`<div class="chk bad">${t}</div>`;render()};
   if(R.t==='in'){
     if(!RV(R))return fail('Оберіть, що прийшло.');
@@ -665,16 +718,37 @@ function balances(){
 const billLines=b=>b.lines||(b.orderId?[{orderId:b.orderId,amount:+b.amount||0}]:[]);
 const billClient=b=>b.clientId||((S.orders[(billLines(b)[0]||{}).orderId]||{}).clientId||'');
 const clientPays=()=>Object.values(S.money||{}).filter(m=>m.kind==='in'&&m.category==='client');
-const billPaid=id=>clientPays().filter(m=>m.billId===id).reduce((s,m)=>s+(+m.amount||0),0);
-const billLeft=b=>(+b.amount||0)-billPaid(b.id);
 const billSum=(b,orderId)=>billLines(b).filter(l=>l.orderId===orderId).reduce((s,l)=>s+(+l.amount||0),0);
 const billHas=(b,orderId)=>billLines(b).some(l=>l.orderId===orderId);
-/* Яка частина оплати припадає на замовлення: за рахунком — пропорційно сумам у ньому. */
-function payShare(m,orderId){
-  const b=m.billId&&S.billing[m.billId],a=+m.amount||0;
-  if(!b)return m.orderId===orderId?a:0;
-  return +b.amount>0?a*billSum(b,orderId)/+b.amount:0;
+/* Оплати закривають замовлення по черзі (ФІФО): спочатку найстаріше. Спершу розносяться оплати за
+   конкретним рахунком, потім передоплати на замовлення, потім оплати «від клієнта». */
+let alc=null;
+const ordKey=id=>{const o=S.orders[id]||{};return(o.date||'9')+'|'+String(+o.number||0).padStart(9,'0')};
+function allocate(){
+  if(alc&&alc.m===S.money&&alc.b===S.billing&&alc.o===S.orders)return alc;
+  const share={},bill={},lines=[];
+  Object.values(S.billing||{}).forEach(b=>billLines(b).forEach(l=>lines.push({b,orderId:l.orderId,client:billClient(b),left:+l.amount||0})));
+  lines.sort((x,y)=>{const a=ordKey(x.orderId)+x.b.date,c=ordKey(y.orderId)+y.b.date;return a<c?-1:a>c?1:0});
+  const kind=p=>p.billId&&S.billing[p.billId]?0:p.orderId?1:2;
+  clientPays().sort((x,y)=>kind(x)-kind(y)||(x.date<y.date?-1:x.date>y.date?1:0)||(x.createdAt||0)-(y.createdAt||0)).forEach(p=>{
+    let a=+p.amount||0;const sh=share[p.id]={},give=(orderId,v)=>{sh[orderId]=(sh[orderId]||0)+v;a-=v};
+    const fill=f=>lines.filter(f).forEach(l=>{const v=Math.min(a,l.left);if(v>0){l.left-=v;bill[l.b.id]=(bill[l.b.id]||0)+v;give(l.orderId,v)}});
+    const k=kind(p),b=k===0?S.billing[p.billId]:null,client=b?billClient(b):p.clientId||(S.orders[p.orderId]||{}).clientId||'';
+    if(k===0){fill(l=>l.b.id===b.id);if(client)fill(l=>l.client===client)}
+    else if(k===1)fill(l=>l.orderId===p.orderId);
+    else fill(l=>l.client===client);
+    /* Залишок понад виставлене: передоплата на замовлення. */
+    if(a>0.001){
+      let to=p.orderId;
+      if(k===0)to=(billLines(b).map(l=>l.orderId).sort((x,y)=>ordKey(x)<ordKey(y)?-1:1).pop())||'';
+      if(!to)to=Object.values(S.orders).filter(o=>o.clientId===client&&o.status!=='cancelled').map(o=>o.id).sort((x,y)=>ordKey(x)<ordKey(y)?-1:1).pop();
+      if(to)give(to,a)}
+  });
+  return alc={m:S.money,b:S.billing,o:S.orders,share,bill};
 }
+const billPaid=id=>allocate().bill[id]||0;
+const billLeft=b=>(+b.amount||0)-billPaid(b.id);
+const payShare=(m,orderId)=>(allocate().share[m.id]||{})[orderId]||0;
 function orderPay(o){
   const billed=Object.values(S.billing||{}).reduce((s,b)=>s+billSum(b,o.id),0);
   const paid=clientPays().reduce((s,m)=>s+payShare(m,o.id),0);
@@ -697,7 +771,7 @@ function vMoneyForm(){
    ${d.kind==='transfer'?`<label>Напрям<select data-m="wallet">${opt('bank','З рахунку в касу',d.wallet)}${opt('cash','З каси на рахунок',d.wallet)}</select></label>`:`<div class="grid2"><label>${d.kind==='in'?'Куди':'Звідки'}<select data-m="wallet">${Object.entries(WAL).map(([k,l])=>opt(k,l,d.wallet)).join('')}</select></label><label>Стаття<select data-m="category" data-mre="1">${Object.entries(cats).map(([k,l])=>opt(k,l,d.category)).join('')}</select></label></div>`}
    ${d.kind==='out'&&d.category==='tax'?`<label>Який податок<select data-m="taxId">${mset().taxes.map(t=>opt(t.id,t.name+' · '+t.rate+'%',d.taxId||mset().taxes[0].id)).join('')}</select></label>`:''}
    ${d.kind==='in'&&d.category==='client'?`<label>За яким рахунком<select data-m="billId" data-mre="1">${billOpts(d)}</select></label>`:''}
-   ${d.kind!=='transfer'&&!(d.kind==='in'&&d.category==='client'&&d.billId)&&(d.category==='client'||d.kind==='out')?`<label>Замовлення${d.category==='client'?'':' (необов’язково)'}<select data-m="orderId">${opt('',d.category==='client'?'Оберіть замовлення':'Без замовлення',d.orderId)}${orders.map(o=>opt(o.id,'№ '+o.number+' · '+cname(o.clientId),d.orderId)).join('')}</select></label>`:''}
+   ${d.kind!=='transfer'&&!(d.kind==='in'&&d.category==='client'&&d.billId)&&(d.category==='client'||d.kind==='out')?`<label>Замовлення${d.category==='client'?'':' (необов’язково)'}<select data-m="orderId">${opt('',d.category==='client'?'Оберіть замовлення':'Без замовлення',d.orderId)}${d.kind==='in'&&d.category==='client'?[...new Set(orders.map(o=>o.clientId).filter(Boolean))].map(c=>opt('c:'+c,cname(c)+' — усі замовлення по черзі',d.orderId)).join(''):''}${orders.map(o=>opt(o.id,'№ '+o.number+' · '+cname(o.clientId),d.orderId)).join('')}</select></label>`:''}
    <label>Коментар<input data-m="note" value="${esc(d.note)}" placeholder="Необов’язково"></label>
    <div id="mmsg"></div><div class="row"><button class="btn p" data-a="mSave">Зберегти</button><button class="btn g" data-a="mCancel">Скасувати</button></div></div>`;
 }
@@ -705,9 +779,10 @@ async function mSave(){
   const d=S.mdraft,m=$('#mmsg'),fail=t=>{m.innerHTML=`<div class="chk bad">${t}</div>`};
   if(!(+d.amount>0))return fail('Вкажіть суму.');if(!d.date)return fail('Вкажіть дату.');
   const cl=d.kind==='in'&&d.category==='client',bill=cl&&d.billId&&S.billing[d.billId];
+  const whole=cl&&!bill&&String(d.orderId).startsWith('c:')?d.orderId.slice(2):'';
   if(cl&&!bill&&!d.orderId)return fail('Оберіть рахунок або замовлення, за яке оплата.');
   const{ctx:_c,...doc}=d;
-  try{await put('money',{...doc,billId:bill?bill.id:'',taxId:d.kind==='out'&&d.category==='tax'?(d.taxId||mset().taxes[0]?.id||''):'',amount:Math.round(+d.amount*100)/100,orderId:d.kind==='transfer'?'':bill?(billLines(bill)[0]||{}).orderId||'':d.orderId,createdAt:d.createdAt||Date.now()});S.mdraft=null;toast('Збережено');render()}
+  try{await put('money',{...doc,billId:bill?bill.id:'',clientId:whole,taxId:d.kind==='out'&&d.category==='tax'?(d.taxId||mset().taxes[0]?.id||''):'',amount:Math.round(+d.amount*100)/100,orderId:d.kind==='transfer'||whole?'':bill?(billLines(bill)[0]||{}).orderId||'':String(d.orderId).startsWith('c:')?'':d.orderId,createdAt:d.createdAt||Date.now()});S.mdraft=null;toast('Збережено');render()}
   catch(er){fail(esc(errText(er)))}
 }
 const moneySeg=c=>`<div class="seg"><button data-a="go" data-v="money" class="${c==='money'?'on':''}">Рахунок і каса</button><button data-a="go" data-v="inv" class="${c==='inv'?'on':''}">Рахунки на оплату</button></div>`;
@@ -730,7 +805,7 @@ function vMoney(){
   const lb=new Date(y,mo-1,1).toLocaleDateString('uk-UA',{month:'long'})+' '+y,inS=rows.filter(r=>r.kind==='in').reduce((s,r)=>s+(+r.amount||0),0),outS=rows.filter(r=>r.kind==='out').reduce((s,r)=>s+(+r.amount||0),0);
   h+=`<div class="sec"><div class="row" style="justify-content:space-between"><button class="x" data-a="monM" data-k="-1" aria-label="Попередній місяць">‹</button><h3>Рух коштів · ${esc(lb[0].toUpperCase()+lb.slice(1))}</h3><button class="x" data-a="monM" data-k="1" aria-label="Наступний місяць">›</button></div>
   <div class="meta" style="margin:8px 0;color:var(--ink)"><span>Надійшло <b style="color:var(--grn)">${money(inS)}</b></span><span>Витрачено <b style="color:var(--red)">${money(outS)}</b></span></div>
-  ${rows.length?rows.map(r=>{const bl=r.billId&&S.billing[r.billId],o=!bl&&r.orderId&&S.dv[r.orderId];const sign=r.kind==='in'?'+':r.kind==='out'?'−':'';return`<div class="ref"><div><div>${esc(mLabel(r))}${bl?' · '+esc(billName(bl)+' ('+billNums(bl)+')'):o?' · № '+esc(o.number):''}</div><div class="muted" style="font-size:13px">${fmtD(r.date)} · ${r.kind==='transfer'?'':esc(WAL[r.wallet]||'')}${r.note?' · '+esc(r.note):''}</div></div><div class="row" style="gap:4px;flex-wrap:nowrap"><b style="white-space:nowrap;color:${r.kind==='in'?'var(--grn)':r.kind==='out'?'var(--red)':'var(--ink)'}">${sign}${money(r.amount)}</b>${r.src==='m'?(u['md'+r.id]?`<button class="btn d" data-a="recDel" data-c="money" data-id="${esc(r.id)}">Видалити</button>`:`<button class="btn g" data-a="mEdit" data-id="${esc(r.id)}">Змінити</button><button class="x" data-a="ui" data-k="md${esc(r.id)}" aria-label="Видалити">×</button>`):''}</div></div>`}).join(''):'<p class="muted" style="margin:0">Руху за місяць немає.</p>'}
+  ${rows.length?rows.map(r=>{const bl=r.billId&&S.billing[r.billId],o=!bl&&r.orderId&&S.dv[r.orderId],rc=!bl&&!o&&r.clientId;const sign=r.kind==='in'?'+':r.kind==='out'?'−':'';return`<div class="ref"><div><div>${esc(mLabel(r))}${bl?' · '+esc(billName(bl)+' ('+billNums(bl)+')'):o?' · № '+esc(o.number):rc?' · '+esc(cname(rc)):''}</div><div class="muted" style="font-size:13px">${fmtD(r.date)} · ${r.kind==='transfer'?'':esc(WAL[r.wallet]||'')}${r.note?' · '+esc(r.note):''}</div></div><div class="row" style="gap:4px;flex-wrap:nowrap"><b style="white-space:nowrap;color:${r.kind==='in'?'var(--grn)':r.kind==='out'?'var(--red)':'var(--ink)'}">${sign}${money(r.amount)}</b>${r.src==='m'?(u['md'+r.id]?`<button class="btn d" data-a="recDel" data-c="money" data-id="${esc(r.id)}">Видалити</button>`:`<button class="btn g" data-a="mEdit" data-id="${esc(r.id)}">Змінити</button><button class="x" data-a="ui" data-k="md${esc(r.id)}" aria-label="Видалити">×</button>`):''}</div></div>`}).join(''):'<p class="muted" style="margin:0">Руху за місяць немає.</p>'}
   <p class="muted" style="font-size:12px;margin:8px 0 0">Оплачені рахунки постачальників списуються з рахунку автоматично, за датою оплати.</p></div>
   <button class="btn g" data-a="ui" data-k="mset">Стартові залишки і резерв податків</button>`;
   return h;
@@ -755,11 +830,9 @@ const moneyFormAt=ctx=>S.mdraft&&S.mdraft.ctx===ctx?vMoneyForm():'';
 function billRow(b,ctx){
   const paid=billPaid(b.id),left=(+b.amount||0)-paid,L=billLines(b),u=S.ui,id=esc(b.id);
   const[sl,sc]=left<=.5?['Оплачено','s4']:paid>0?['Оплачено частково','s2']:['Не оплачено','r0'];
-  const free=L.some(l=>clientPays().some(m=>!(m.billId&&S.billing[m.billId])&&m.orderId===l.orderId));
   return`<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start"><div><b>${esc(billName(b))}</b><div class="muted" style="font-size:13px">${fmtD(b.date)}${b.note?' · '+esc(b.note):''}</div></div><div style="text-align:right"><b style="white-space:nowrap">${money(b.amount)}</b><div><span class="st ${sc}">${sl}</span></div></div></div>
    <div style="font-size:13px">${L.map(l=>`<div>• № ${esc((S.orders[l.orderId]||{}).number||'?')} — ${money(l.amount)}</div>`).join('')}</div>
    ${paid>0&&left>.5?`<div class="muted" style="font-size:13px">Сплачено ${money(paid)}, лишилось ${money(left)}</div>`:''}
-   ${free&&left>.5?'<div class="muted" style="font-size:12px">Є оплата без рахунку. Прив’язати: «Гроші» → «Змінити» біля оплати.</div>':''}
    <div class="row" style="gap:6px;margin-top:6px">${left>.5?`<button class="btn" data-a="payBill" data-id="${id}" data-ctx="${esc(ctx)}">Оплата</button>`:''}<button class="btn g" data-a="bEdit" data-id="${id}" data-ctx="${esc(ctx)}">Змінити</button>${u['bd'+b.id]?`<button class="btn d" data-a="recDel" data-c="billing" data-id="${id}">Видалити</button><button class="btn g" data-a="ui" data-k="bd${id}">Ні</button>`:`<button class="x" data-a="ui" data-k="bd${id}" aria-label="Видалити рахунок">×</button>`}</div></div>`;
 }
 /* Замовлення клієнта, які можна включити в рахунок. */
@@ -793,7 +866,7 @@ function vOrderBilling(o){
   return`<div class="sec" id="bill"><h3>Розрахунки з клієнтом <span class="muted" style="font-weight:400;font-size:12px">· бачите лише ви</span></h3>
   <div class="kpi" style="margin-top:0"><div><small>Відвантажено на суму</small><strong>${money(p.shippedSum)}</strong></div><div><small>Виставлено</small><strong>${money(p.billed)}</strong></div><div><small>Оплачено</small><strong>${money(p.paid)}</strong></div><div><small>Борг клієнта</small><strong style="${p.debt>0?'color:var(--red)':''}">${money(p.debt)}</strong></div></div>
   ${bills.map(b=>billRow(b,o.id)).join('')}
-  ${pays.map(m=>{const bl=m.billId&&S.billing[m.billId],v=payShare(m,o.id),part=v<(+m.amount||0)-.5;return`<div class="ref"><div><div style="color:var(--grn)">Оплата${bl?' · '+esc(billName(bl)):' без рахунку'}</div><div class="muted" style="font-size:13px">${fmtD(m.date)} · ${esc(WAL[m.wallet]||'')}${part?' · частка з '+money(m.amount):''}${m.note?' · '+esc(m.note):''}</div></div><b style="color:var(--grn)">+${money(v)}</b></div>`}).join('')}
+  ${pays.map(m=>{const bl=m.billId&&S.billing[m.billId],v=payShare(m,o.id),part=v<(+m.amount||0)-.5;return`<div class="ref"><div><div style="color:var(--grn)">Оплата${bl?' · '+esc(billName(bl)):m.clientId?' від клієнта':' без рахунку'}</div><div class="muted" style="font-size:13px">${fmtD(m.date)} · ${esc(WAL[m.wallet]||'')}${part?' · частка з '+money(m.amount):''}${m.note?' · '+esc(m.note):''}</div></div><b style="color:var(--grn)">+${money(v)}</b></div>`}).join('')}
   ${form||`<div class="row" style="margin-top:10px"><button class="btn" data-a="bNew" data-id="${esc(o.id)}">+ Рахунок клієнту</button><button class="btn p" data-a="payNew" data-id="${esc(o.id)}">+ Оплата від клієнта</button></div>`}</div>`;
 }
 function vClientBills(c){
@@ -801,7 +874,7 @@ function vClientBills(c){
   const l=Object.values(S.billing||{}).filter(b=>billClient(b)===c.id).sort((a,b)=>a.date<b.date?1:-1),left=l.reduce((s,b)=>s+Math.max(0,billLeft(b)),0);
   const form=vBillForm(c.id)||moneyFormAt(c.id);
   return`<div class="sec"><h3>Рахунки клієнту${left>.5?' · до сплати '+money(left):''}</h3>${l.map(b=>billRow(b,c.id)).join('')}
-  ${form||(Object.values(S.orders).some(o=>o.clientId===c.id&&o.status!=='cancelled')?`<div class="row" style="margin-top:10px"><button class="btn" data-a="bNewC" data-id="${esc(c.id)}">+ Рахунок клієнту</button></div>`:'<p class="muted" style="margin:0">Замовлень ще немає.</p>')}</div>`;
+  ${form||(Object.values(S.orders).some(o=>o.clientId===c.id&&o.status!=='cancelled')?`<div class="row" style="margin-top:10px"><button class="btn" data-a="bNewC" data-id="${esc(c.id)}">+ Рахунок клієнту</button><button class="btn p" data-a="payClient" data-id="${esc(c.id)}">+ Оплата від клієнта</button></div>`:'<p class="muted" style="margin:0">Замовлень ще немає.</p>')}</div>`;
 }
 async function bSave(){
   const d=S.bdraft,m=$('#bmsg');
@@ -1392,13 +1465,14 @@ M.addEventListener('click',async e=>{
     case'cSave':a.disabled=true;await cSave();a.disabled=false;break;
     case'cDel':await del('clients',S.cdraft.id);S.cdraft=null;S.view='refs';toast('Клієнта видалено');render();break;
     case'mNew':S.mdraft=mNew(k.k);render();break;
-    case'mEdit':S.mdraft={...S.money[k.id]};render();window.scrollTo(0,0);break;
+    case'mEdit':{const x=S.money[k.id];S.mdraft={...x,orderId:x.clientId&&!x.orderId?'c:'+x.clientId:x.orderId}}render();window.scrollTo(0,0);break;
     case'mCancel':S.mdraft=null;render();break;
     case'mSave':a.disabled=true;await mSave();break;
     case'monM':{const m=S.monM||today().slice(0,7),[y,mo]=m.split('-').map(Number);S.monM=ds(new Date(y,mo-1+(+k.k),1)).slice(0,7);render();break}
     case'msSave':a.disabled=true;await msSave();break;
     case'bNew':S.mdraft=null;S.bdraft=newBill(S.orders[k.id].clientId,k.id,k.id);render();break;
     case'bNewC':S.mdraft=null;S.bdraft=newBill(k.id,'',k.id);render();break;
+    case'payClient':S.bdraft=null;S.mdraft=mNew('in',{ctx:k.id,category:'client',orderId:'c:'+k.id});render();break;
     case'bEdit':{const b=S.billing[k.id];S.mdraft=null;S.bdraft={id:b.id,clientId:billClient(b),number:b.number||'',date:b.date,note:b.note||'',createdAt:b.createdAt,ctx:k.ctx,lines:Object.fromEntries(billLines(b).map(l=>[l.orderId,l.amount]))};render();break}
     case'payBill':S.bdraft=null;S.mdraft=payDraft(k.ctx,S.view==='order'?k.ctx:'',k.id);render();break;
     case'bCancel':S.bdraft=null;render();break;
@@ -1431,9 +1505,11 @@ M.addEventListener('click',async e=>{
     case'go':Object.assign(S,{mdraft:null,bdraft:null,msd:null,sdraft:null,matd:null,refEdit:null,view:k.v});if(k.v==='rec')recInit(k.t);render();window.scrollTo(0,0);break;
     case'oPay':S.id=k.id;S.view='order';S.ui={};S.mdraft=null;S.bdraft=null;if(k.t==='bill')S.bdraft=newBill(S.orders[k.id].clientId,k.id,k.id);else S.mdraft=payDraft(k.id,k.id);render();{const b=$('#bill');if(b)b.scrollIntoView({block:'start'})}break;
     case'invShow':S.view='inv';S.invF='all';S.invOpen=k.id;S.ui=k.t==='rc'?{['rc'+k.id]:true}:{};render();{const b=document.getElementById('inv-'+k.id);if(b)b.scrollIntoView({block:'center'})}break;
+    case'recMode':Object.assign(S.rec,{mode:k.k,msg:'',over:false,last:null});render();break;
+    case'recProd':Object.assign(S.rec,{productId:k.id,msg:'',over:false,last:null});render();break;
     case'recTile':Object.assign(S.rec,{orderId:k.id,itemId:k.i,msg:'',over:false,last:null});render();break;
     case'recClr':S.rec.qty='';S.rec.over=false;render();break;
-    case'recUndo':{const l=S.rec.last;a.disabled=true;const inv=l.col==='receipts'&&(S.receipts[l.id]||{}).invoiceId;await del(l.col,l.id);if(inv)await syncGoods(inv);S.rec.last=null;S.rec.msg='';S.rec.qty=String(l.qty);toast('Запис скасовано');render();break}
+    case'recUndo':{const l=S.rec.last;a.disabled=true;const inv=l.col==='receipts'&&(S.receipts[l.id]||{}).invoiceId;for(const id of l.ids||[l.id])await del(l.col,id);if(inv)await syncGoods(inv);S.rec.last=null;S.rec.msg='';S.rec.qty=String(l.qty);toast('Запис скасовано');render();break}
     case'ui':S.ui={...S.ui,[k.k]:!S.ui[k.k]};if(k.k==='mset')S.msd=null;render();break;
     case'edit':{const o=S.dv[S.id];S.draft=JSON.parse(JSON.stringify(o));['base','made','shippedTot','sh','pr'].forEach(k=>delete S.draft[k]);S.draft.status=o.base;S.draft.payment=S.draft.payment||{prepayPct:'',deferDays:''};S.orig=JSON.stringify(cleanSch(o.schedule));S.view='edit';render();window.scrollTo(0,0);break}
     case'cancelEdit':S.view=S.orders[d.id]?'order':'list';S.id=d.id;S.draft=null;render();break;
@@ -1466,7 +1542,7 @@ M.addEventListener('click',async e=>{
     case'recPick':if(!S.rec)recInit();S.view='rec';Object.assign(S.rec,{t:'ship',orderId:k.id,itemId:k.i,qty:k.n,msg:'',over:false});render();window.scrollTo(0,0);break;
     case'recPhotoDel':S.rec.photo='';S.rec.photoType='';render();break;
     case'recSave':if(!S.rec.busy)recSave();break;
-    case'recDel':{if(k.c==='billing'&&billPaid(k.id)>0){toast('Спершу видаліть або перепривʼяжіть оплати цього рахунку');S.ui={};render();break}const inv=k.c==='receipts'&&(S.receipts[k.id]||{}).invoiceId;await del(k.c,k.id);if(inv)await syncGoods(inv)}S.ui={};toast('Запис видалено');render();break;
+    case'recDel':{if(k.c==='billing'&&clientPays().some(m=>m.billId===k.id)){toast('Спершу видаліть або перепривʼяжіть оплати цього рахунку');S.ui={};render();break}const inv=k.c==='receipts'&&(S.receipts[k.id]||{}).invoiceId;await del(k.c,k.id);if(inv)await syncGoods(inv)}S.ui={};toast('Запис видалено');render();break;
     case'refDel':{const{col,obj}=S.refEdit;await del(col,obj.id);S.refEdit=null;toast('Видалено');render();break}
   }}catch(er){render()}
 });
