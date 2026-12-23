@@ -619,9 +619,9 @@ function vReceiptForm(R){
    <label>Що прийшло<select data-c="rv" data-re="1">${rvOpts(RV(R))}</select></label>
    ${st!==null?`<div class="kpi" style="margin:0"><div><small>Зараз на складі</small><strong>${qtyF(st)} ${esc(u)}</strong></div></div>`:''}
    <label>Кількість${id?', '+esc(u):''}<input type="number" inputmode="decimal" min="0" step="any" data-c="qty" value="${esc(R.qty)}" style="font-size:28px;font-weight:500;min-height:56px"></label>
-   ${S.fin?`<label>Сума за цю позицію, ₴<input type="number" inputmode="decimal" min="0" step="any" data-c="sum" value="${esc(R.sum||'')}" placeholder="Можна не вказувати, якщо в рахунку лише ця позиція"></label>`:''}
+   ${S.fin?`<label>Сума за цю позицію, ₴<input type="number" inputmode="decimal" min="0" step="any" data-c="sum" value="${esc(R.sum||'')}" placeholder="Необов’язково"><span class="muted" style="display:block;font-size:12px;margin-top:4px">Можна не вказувати, якщо в рахунку лише ця позиція.</span></label>`:''}
    <label>Дата<input type="date" data-c="date" value="${esc(R.date)}"></label>
-   ${!kit?'':`<div><label>Чия фанера</label><div class="chips" style="padding:4px 0 0"><button class="chip${R.ply!=='own'?' on':''}" data-a="recPly" data-k="sub">Субпідрядника</button><button class="chip${R.ply==='own'?' on':''}" data-a="recPly" data-k="own">Наша (давальницька)</button></div></div>`}
+   ${!kit?'':`<div><label>Чия фанера</label><div class="chips" style="padding:4px 0 0;flex-wrap:wrap"><button class="chip${R.ply!=='own'?' on':''}" data-a="recPly" data-k="sub">Субпідрядника</button><button class="chip${R.ply==='own'?' on':''}" data-a="recPly" data-k="own">Наша (давальницька)</button></div></div>`}
    <label>За рахунком<select data-c="invoiceId" data-re="1">${invOpts(R.invoiceId)}</select></label>
    ${goodsPick(S.invoices&&S.invoices[R.invoiceId],R.all,'data-a="recAll"')}
    <label>Коментар<input data-c="note" value="${esc(R.note)}" placeholder="Необов’язково"></label>
@@ -1814,7 +1814,7 @@ M.addEventListener('click',async e=>{
       if(col==='products')obj.price=+obj.price||0;obj.name=obj.name.trim();
       try{await put(col,obj);S.refEdit=null;toast('Збережено');render()}catch(er){$('#rmsg').innerHTML='<div class="chk bad">Не вдалося зберегти.</div>'}break}
     case'recGo':recInit(k.t,k.id);S.view='rec';render();window.scrollTo(0,0);break;
-    case'recT':S.rec.t=k.t;S.rec.msg='';S.rec.last=null;S.rec.over=false;render();break;
+    case'recT':if(k.t!==S.rec.t)recInit(k.t);render();break;/* інша вкладка — чиста форма, щоб виріб і кількість не переносились */
     case'recAdd':S.rec.qty=String(Math.max(0,(+S.rec.qty||0)+(+k.n))||'');S.rec.over=false;render();break;
     case'recDue':S.rec.qty=k.n;render();break;
     case'recPick':if(!S.rec)recInit();S.view='rec';Object.assign(S.rec,{t:'ship',orderId:k.id,itemId:k.i,qty:k.n,msg:'',over:false});render();window.scrollTo(0,0);break;
