@@ -1001,15 +1001,15 @@ function vStages(o,t){
 function vHero(){
   const t=today(),live=Object.values(S.dv).filter(canRec),all=live.flatMap(o=>o.schedule.filter(r=>+r.qty>0).map(r=>({o,r,left:(+r.qty||0)-(+r.shipped||0)})));
   const plan=all.filter(x=>x.r.date<=t&&x.left>0).sort((a,b)=>a.r.date<b.r.date?-1:1),sum=plan.reduce((s,x)=>s+x.left,0);
-  /* Дві окремі кнопки: одразу видно, де вносять зібране, а де відвантажене. */
-  const btns=ship=>`<div class="act"><button class="btn p" data-a="go" data-v="rec" data-t="make">Зібрали</button><button class="btn p" ${ship||'data-a="go" data-v="rec" data-t="ship"'}>Відвантажили</button></div>`;
+  /* Великі кнопки — лише складу, хто щодня вносить записи. Власнику й менеджеру головний екран показує стан. */
+  const btns=ship=>role()!=='store'?'':`<div class="act"><button class="btn p" data-a="go" data-v="rec" data-t="make">Зібрали</button><button class="btn p" ${ship||'data-a="go" data-v="rec" data-t="ship"'}>Відвантажили</button></div>`;
   const line=x=>`<button class="hr" data-a="recPick" data-id="${esc(x.o.id)}" data-i="${esc(x.r.itemId)}" data-n="${x.left}"><span>№ ${esc(x.o.number)} · ${esc(cname(x.o.clientId))}${x.r.date<t?` <span class="st r6">${fmtD(x.r.date)}</span>`:''}</span><b style="font-weight:500;white-space:nowrap">${num(x.left)} шт</b></button>`;
   if(plan.length){
     const over=plan.filter(x=>x.r.date<t).reduce((s,x)=>s+x.left,0),day=all.filter(x=>x.r.date===t||(x.r.date<t&&x.left>0)),tot=day.reduce((s,x)=>s+(+x.r.qty||0),0),one=plan.length===1?plan[0]:null;
     return`<div class="hero"><div class="big"><b>${num(sum)}</b><h2>шт ще треба відвантажити сьогодні</h2></div>
     <div class="bar"><i style="width:${pct(tot-sum,tot)}%"></i></div>
     ${over?`<div style="font-size:14px;color:var(--red);font-weight:500">Прострочено ${num(over)} шт</div>`:''}
-    ${one?`<div style="font-size:14px">№ ${esc(one.o.number)}, ${esc(cname(one.o.clientId))}<br>поїхало ${num(one.r.shipped)} з ${num(one.r.qty)}</div>${btns(`data-a="recPick" data-id="${esc(one.o.id)}" data-i="${esc(one.r.itemId)}" data-n="${one.left}"`)}`:
+    ${one?(role()!=='store'?line(one):`<div style="font-size:14px">№ ${esc(one.o.number)}, ${esc(cname(one.o.clientId))}<br>поїхало ${num(one.r.shipped)} з ${num(one.r.qty)}</div>`)+`${btns(`data-a="recPick" data-id="${esc(one.o.id)}" data-i="${esc(one.r.itemId)}" data-n="${one.left}"`)}`:
     plan.slice(0,4).map(line).join('')+(plan.length>4?`<div style="font-size:14px">і ще ${plan.length-4}</div>`:'')+btns()}</div>`;
   }
   const nx=all.filter(x=>x.r.date>t&&x.left>0).sort((a,b)=>a.r.date<b.r.date?-1:1)[0];
@@ -1060,7 +1060,7 @@ function vHome(){
     const m=act.map(x=>orderMargin(x.o)).filter(x=>x.p.rev>0),known=m.length&&m.every(x=>!x.noCard&&!x.miss),rev=m.reduce((s,x)=>s+x.p.rev,0),mg=m.reduce((s,x)=>s+x.p.mg,0);
     h+=`<button class="mon" data-a="go" data-v="money"><span><small>Вільні гроші</small><b${b.free<0?' style="color:var(--red)"':''}>${money(b.free)}</b></span><span><small>Винні нам</small><b>${money(debt)}</b></span><span><small>Маржа</small><b>${known?Math.round(mg/rev*100)+'%':'—'}</b></span></button>${m.length&&!known?'<p class="muted" style="font-size:13px;margin:-4px 0 12px">Маржа зʼявиться, коли будуть техкарти і ціни матеріалів.</p>':''}`;
   }
-  return h+`<div class="row"><button class="btn" data-a="go" data-v="cal">Календар</button>${S.fin?'<button class="btn" data-a="go" data-v="refs">'+(own?'Довідники і працівники':'Довідники')+'</button>':''}</div>`;
+  return h+`<div class="row">${role()!=='store'?'<button class="btn" data-a="go" data-v="rec">Внести запис</button>':''}<button class="btn" data-a="go" data-v="cal">Календар</button>${S.fin?'<button class="btn" data-a="go" data-v="refs">'+(own?'Довідники і працівники':'Довідники')+'</button>':''}</div>`;
 }
 
 /* ---------- analytics ---------- */
