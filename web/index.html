@@ -25,7 +25,7 @@ textarea{min-height:72px;resize:vertical}
 label>.pick{margin-top:4px}.pick span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.pick::after{content:'';flex:none;width:7px;height:7px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg) translate(-2px,-2px)}.pick:disabled{opacity:.6}
 .sheet{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center}
 .sheet>div{width:100%;max-width:520px;max-height:75%;overflow-y:auto;overscroll-behavior:contain;background:var(--bg);color:var(--ink);border-radius:20px 20px 0 0;padding:14px 12px calc(12px + env(safe-area-inset-bottom))}
-.sheet h3{padding:0 8px 8px}.sheet button{display:block;width:100%;min-height:48px;border:0;border-radius:12px;background:none;text-align:left;padding:10px 12px;font-size:16px;cursor:pointer}.sheet button.on{background:var(--bg2);font-weight:600}.sheet button.no{text-align:center;color:var(--acc)}
+.sheet h3{padding:0 8px 8px}.sheet .docbtn{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;margin-bottom:8px;background:var(--bg2);text-decoration:none}.sheet .docbtn.p{background:var(--acc);color:var(--onacc)}.sheet .docnote{margin:0;padding:4px 8px 10px;font-size:13px}.sheet button{display:block;width:100%;min-height:48px;border:0;border-radius:12px;background:none;text-align:left;padding:10px 12px;font-size:16px;cursor:pointer}.sheet button.on{background:var(--bg2);font-weight:600}.sheet button.no{text-align:center;color:var(--acc)}
 </style>
 </head>
 <body>
@@ -200,7 +200,7 @@ function nextNum(){
 let tt;function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),2200)}
 
 const API=window.OBLIK_API||'';let AUTH='';
-const ERR={no_org:'Спершу внесіть нашу організацію: Довідники → Клієнти → + Клієнт, позначка «Це наша організація».',no_buyer:'У замовлення не вказано покупця.',no_shipment:'Запис відвантаження не знайдено.',forbidden:'Недостатньо прав для цієї дії.',unauthorized:'Сесія завершилась. Відкрийте облік знову через бота.',too_large:'Файл завеликий.',unsupported_type:'Такий тип файлу не підтримується.'};
+const ERR={no_order:'Замовлення не знайдено.',no_price:'У замовленні не вказана ціна виробу. Додайте її і спробуйте ще раз.',no_org:'Спершу внесіть нашу організацію: Довідники → Клієнти → + Клієнт, позначка «Це наша організація».',no_buyer:'У замовлення не вказано покупця.',no_shipment:'Запис відвантаження не знайдено.',forbidden:'Недостатньо прав для цієї дії.',unauthorized:'Сесія завершилась. Відкрийте облік знову через бота.',too_large:'Файл завеликий.',unsupported_type:'Такий тип файлу не підтримується.'};
 async function api(action,body={}){
   let r;try{r=await fetch(API,{method:'POST',headers:{'content-type':'application/json','x-auth':AUTH},body:JSON.stringify({action,...body})})}catch(er){const e=new Error('offline');e.code='offline';throw e}
   let j={};try{j=await r.json()}catch(er){}
@@ -870,7 +870,8 @@ function vOrderBilling(o){
   <div class="kpi" style="margin-top:0"><div><small>Відвантажено на суму</small><strong>${money(p.shippedSum)}</strong></div><div><small>Виставлено</small><strong>${money(p.billed)}</strong></div><div><small>Оплачено</small><strong>${money(p.paid)}</strong></div><div><small>Борг клієнта</small><strong style="${p.debt>0?'color:var(--red)':''}">${money(p.debt)}</strong></div></div>
   ${bills.map(b=>billRow(b,o.id)).join('')}
   ${pays.map(m=>{const bl=m.billId&&S.billing[m.billId],v=payShare(m,o.id),part=v<(+m.amount||0)-.5;return`<div class="ref"><div><div style="color:var(--grn)">Оплата${bl?' · '+esc(billName(bl)):m.clientId?' від клієнта':' без рахунку'}</div><div class="muted" style="font-size:13px">${fmtD(m.date)} · ${esc(WAL[m.wallet]||'')}${part?' · частка з '+money(m.amount):''}${m.note?' · '+esc(m.note):''}</div></div><b style="color:var(--grn)">+${money(v)}</b></div>`}).join('')}
-  ${form||`<div class="row" style="margin-top:10px"><button class="btn" data-a="bNew" data-id="${esc(o.id)}">+ Рахунок клієнту</button><button class="btn p" data-a="payNew" data-id="${esc(o.id)}">+ Оплата від клієнта</button></div>`}</div>`;
+  ${vPdfBill(o)}
+  ${form||`<div class="row" style="margin-top:10px"><button class="btn" data-a="bNew" data-id="${esc(o.id)}">+ Записати рахунок</button><button class="btn p" data-a="payNew" data-id="${esc(o.id)}">+ Оплата від клієнта</button></div>`}</div>`;
 }
 function vClientBills(c){
   if(role()!=='owner')return'';
@@ -1035,13 +1036,61 @@ function todo(){
 }
 /* Зроблено за день: за датою, вказаною в записі. Без грошей. */
 /* Накладна (ТТН) на відвантаження: PDF приходить у чат бота. */
-const ttnBtn=id=>{const x=(S.shipments||{})[id];return x?`<button class="tl-a" data-a="ttn" data-id="${esc(id)}"${S.ttnBusy?' disabled':''}>${S.ttnBusy===id?'Формую…':x.docNo?'ТТН № '+esc(x.docNo)+' · надіслати ще':'Накладна PDF'}</button>`:''};
-async function sendTtn(id){
-  if(S.ttnBusy)return;S.ttnBusy=id;render();
-  try{const r=await api('ttn',{id});r.docs.forEach(d=>{S.shipments={...S.shipments,[d.id]:d}});
-    toast('ТТН № '+r.number+' у чаті бота'+(r.warn.length?'. Немає коду: '+r.warn.join(', '):''))}
+const ttnBtn=id=>{const x=(S.shipments||{})[id];return x?`<button class="tl-a" data-a="ttn" data-id="${esc(id)}"${S.ttnBusy?' disabled':''}>${S.ttnBusy===id?'Формую…':x.docNo?'ТТН № '+esc(x.docNo)+' · відкрити':'Накладна PDF'}</button>`:''};
+const orgs=()=>Object.values(S.clients).filter(c=>c.ours).sort((a,b)=>a.name.localeCompare(b.name,'uk'));
+/* Вікно внизу екрана: заголовок і кнопки. */
+function panel(title,nodes){
+  closeSheet();const box=document.createElement('div'),h=document.createElement('h3');h.textContent=title;box.setAttribute('role','dialog');box.setAttribute('aria-label',title);box.append(h,...nodes);
+  const x=document.createElement('button');x.type='button';x.className='no';x.textContent='Закрити';x.onclick=closeSheet;box.append(x);
+  sheet=document.createElement('div');sheet.className='sheet';sheet.addEventListener('click',e=>{if(e.target===sheet)closeSheet()});sheet.append(box);document.body.append(sheet);
+}
+const mk=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
+/* Готовий PDF: відкрити, а там, де браузер уміє, одразу поділитися файлом. */
+function showFile(title,file,note){
+  const nodes=[];
+  if(note)nodes.push(mk('p',note,'muted docnote'));
+  const open=mk('a','Відкрити PDF','btn p docbtn');open.href=file.url;open.target='_blank';open.rel='noopener';
+  open.onclick=e=>{if(TG&&TG.initData&&TG.openLink){e.preventDefault();TG.openLink(file.url)}};
+  nodes.push(open);
+  if(navigator.share&&navigator.canShare){
+    const b=mk('button','Готую файл…','btn docbtn');b.type='button';b.disabled=true;nodes.push(b);
+    fetch(file.url).then(r=>r.ok?r.blob():Promise.reject()).then(bl=>{const f=new File([bl],file.name,{type:'application/pdf'});
+      if(!navigator.canShare({files:[f]}))return b.remove();
+      b.textContent='Поділитися (Viber, Telegram…)';b.disabled=false;b.onclick=()=>navigator.share({files:[f]}).catch(()=>{})}).catch(()=>b.remove());
+  }
+  nodes.push(mk('p','Щоб переслати: відкрийте PDF і натисніть «Поділитися».'+(file.inChat?' Копія є в чаті бота.':''),'muted docnote'));
+  panel(title,nodes);
+}
+async function sendTtn(id,orgId){
+  if(S.ttnBusy)return;
+  const list=orgs();
+  if(!orgId&&list.length>1)return panel('Хто відправник?',list.map(c=>{const b=mk('button',c.name);b.type='button';b.onclick=()=>{closeSheet();sendTtn(id,c.id)};return b}));
+  S.ttnBusy=id;render();
+  try{const r=await api('ttn',{id,orgId:orgId||list[0]?.id||''});r.docs.forEach(d=>{S.shipments={...S.shipments,[d.id]:d}});
+    showFile('ТТН № '+r.number,r.file,r.warn.length?'Немає коду: '+r.warn.join(', '):'')}
   catch(er){toast(errText(er))}
   S.ttnBusy='';render();
+}
+/* Рахунок на оплату за замовленням (PDF). */
+function vPdfBill(o){
+  const d=S.pdfBill;
+  if(!d||d.orderId!==o.id)return`<button class="btn full" data-a="pbOpen" data-id="${esc(o.id)}" style="margin-top:10px">Сформувати рахунок PDF</button>`;
+  const list=orgs();
+  if(!list.length)return`<div class="chk bad">${ERR.no_org}</div>`;
+  const us=list.find(c=>c.id===d.orgId)||list[0];d.orgId=us.id;
+  return`<div class="line stack" style="margin-top:10px"><b style="font-size:14px">Рахунок PDF за замовленням № ${esc(o.number)}</b>
+   <label>Наша організація<select data-pb="orgId">${list.map(c=>opt(c.id,c.name,d.orgId)).join('')}</select></label>
+   <div class="muted" style="font-size:12px">${us.vat?'Платник ПДВ':'Не платник ПДВ'} (за карткою)${us.iban?'':' · у картці немає IBAN'}</div>
+   ${us.vat?`<label>Ціни в замовленні<select data-pb="vat">${opt('in','вже з ПДВ',d.vat)}${opt('out','без ПДВ, додати 20%',d.vat)}</select></label>`:''}
+   <div class="grid2"><label>№ рахунку<input data-pb="number" value="${esc(d.number)}" placeholder="Можна порожнім"></label><label>Дата<input type="date" data-pb="date" value="${esc(d.date)}"></label></div>
+   <div class="row"><button class="btn p" data-a="pbMake"${d.busy?' disabled':''}>${d.busy?'Формую…':'Сформувати'}</button><button class="btn g" data-a="pbClose">Скасувати</button></div></div>`;
+}
+async function makeBill(){
+  const d=S.pdfBill;if(!d||d.busy)return;d.busy=true;render();
+  try{const r=await api('bill',{orderId:d.orderId,orgId:d.orgId,number:d.number,date:d.date,vatIncluded:d.vat!=='out'});
+    showFile('Рахунок на оплату',r.file,r.warn.length?'Не заповнено: '+r.warn.join(', '):'')}
+  catch(er){toast(errText(er))}
+  d.busy=false;render();
 }
 function vDay(){
   const off=S.dayOff||0,dt=new Date(today()+'T12:00:00Z');dt.setUTCDate(dt.getUTCDate()-off);const day=dt.toISOString().slice(0,10);
@@ -1798,6 +1847,9 @@ M.addEventListener('click',async e=>{
     case'recTile':Object.assign(S.rec,{orderId:k.id,itemId:k.i,msg:'',over:false,last:null});render();break;
     case'recClr':S.rec.qty='';S.rec.over=false;render();break;
     case'ttn':await sendTtn(k.id);break;
+    case'pbOpen':S.pdfBill={orderId:k.id,orgId:'',number:'',date:today(),vat:'in'};render();break;
+    case'pbClose':S.pdfBill=null;render();break;
+    case'pbMake':await makeBill();break;
     case'recUndo':{const l=S.rec.last;a.disabled=true;const inv=l.col==='receipts'&&(S.receipts[l.id]||{}).invoiceId;for(const id of l.ids||[l.id])await del(l.col,id);if(inv)await syncGoods(inv);S.rec.last=null;S.rec.msg='';S.rec.qty=String(l.qty);toast('Запис скасовано');render();break}
     case'ui':S.ui={...S.ui,[k.k]:!S.ui[k.k]};if(k.k==='mset')S.msd=null;render();break;
     case'edit':{const o=S.dv[S.id];S.draft=JSON.parse(JSON.stringify(o));['base','made','shippedTot','sh','pr'].forEach(k=>delete S.draft[k]);S.draft.status=o.base;S.draft.payment=S.draft.payment||{prepayPct:'',deferDays:''};S.orig=JSON.stringify(cleanSch(o.schedule));S.view='edit';render();window.scrollTo(0,0);break}
@@ -1847,6 +1899,7 @@ function onField(e){
   if(el.dataset.an!==undefined){if(e.type==='change'){anS()[el.dataset.an]=v;const y=window.scrollY;render();window.scrollTo(0,y)}return}
   if(el.dataset.ms!==undefined&&S.msd){S.msd[el.dataset.ms]=v;return}
   if(el.dataset.bd!==undefined&&S.bdraft){S.bdraft[el.dataset.bd]=v;return}
+  if(el.dataset.pb!==undefined&&S.pdfBill){const k=el.dataset.pb;if(S.pdfBill[k]!==v){S.pdfBill[k]=v;if(k==='orgId')render()}return}
   if(el.dataset.bl!==undefined&&S.bdraft){S.bdraft.lines[el.dataset.bl]=v;const t=$('#btot');if(t)t.textContent=money(bTotal(S.bdraft));return}
   if(S.cdraft&&(el.dataset.cf!==undefined||el.dataset.cc!==undefined||el.dataset.ca!==undefined||el.dataset.cp!==undefined)){
     const val=el.type==='checkbox'?el.checked:v;

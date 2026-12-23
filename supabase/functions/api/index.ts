@@ -1,6 +1,6 @@
 // API застосунку. Кожен запит перевіряє, хто це (Telegram initData або сесія з веб-входу), і що йому дозволено.
 import { sb, verifyInitData, token, fullName, tg, ROLES } from "../_shared/common.ts";
-import { sendTtn } from "../_shared/ttn-send.ts";
+import { sendBill, sendTtn } from "../_shared/ttn-send.ts";
 import { weeklyBackup, sendSheets } from "../_shared/backup.ts";
 import { act, notifyNew, cleanLines, SUBMIT, APPROVE, CATS } from "../_shared/invoices.ts";
 
@@ -89,7 +89,7 @@ function strip(col: Col, d: Record<string, unknown>, role: string) {
     // Склад бачить лише адреси доставки і контакти приймання/логістики; реквізити й умови — ні.
     if (role !== "store") return { id: d.id, name: d.name };
     const contacts = ((d.contacts as Record<string, any>[]) ?? []).filter((p) => (p.roles ?? []).some((r: string) => r === "recv" || r === "log"));
-    return { id: d.id, name: d.name, addresses: d.addresses ?? [], contacts };
+    return { id: d.id, name: d.name, ours: d.ours, addresses: d.addresses ?? [], contacts };
   }
   return d;
 }
@@ -233,10 +233,20 @@ Deno.serve(async (req) => {
       // Накладна на відвантаження: PDF у чат того, хто натиснув. Цін у ній немає, тому доступна і складу.
       case "ttn": {
         if (!WRITE.shipments.includes(w.role)) return json({ error: "forbidden" }, 403);
-        const r = await sendTtn(w.tg_id, String(body.id ?? ""));
+        const r = await sendTtn(w.tg_id, String(body.id ?? ""), String(body.orgId ?? ""));
         if ("error" in r) return json({ error: r.error }, 409);
         for (const c of r.changed) await audit(w, "shipments", c.id, "update", c.before, c.after);
-        return json({ ok: true, number: r.number, docs: r.changed.map((c) => c.after), warn: r.warn });
+        return json({ ok: true, number: r.number, docs: r.changed.map((c) => c.after), warn: r.warn, file: r.file });
+      }
+
+      // Рахунок покупцю: лише власнику, як і всі розрахунки з клієнтами.
+      case "bill": {
+        if (w.role !== "owner") return json({ error: "forbidden" }, 403);
+        const date = String(body.date ?? "");
+        if (!/^\d{4}-\d\d-\d\d$/.test(date)) return json({ error: "bad_request" }, 400);
+        const r = await sendBill(w.tg_id, { orderId: String(body.orderId ?? ""), orgId: String(body.orgId ?? ""), number: String(body.number ?? "").trim().slice(0, 30), date, vatIncluded: body.vatIncluded !== false });
+        if ("error" in r) return json({ error: r.error }, 409);
+        return json({ ok: true, ...r });
       }
 
       case "put": {
