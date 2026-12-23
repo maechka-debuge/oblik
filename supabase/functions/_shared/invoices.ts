@@ -63,7 +63,7 @@ export function parseCaption(t: string): { amount: number | null; text: string }
 
 export function summary(inv: Inv, orderNo?: string) {
   return [
-    `<b>${esc(inv.supplier || "Постачальник не вказаний")}</b> · <b>${fmtMoney(inv.amount)}</b>`,
+    `<b>${esc(inv.supplier || "Контрагент не вказаний")}</b> · <b>${fmtMoney(inv.amount)}</b>`,
     inv.purpose ? esc(inv.purpose) : "",
     [CATS[inv.category] ?? "", orderNo ? `замовлення № ${esc(orderNo)}` : ""].filter(Boolean).join(" · "),
     `Подав: ${esc(inv.createdByName)}`,

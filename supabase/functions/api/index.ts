@@ -87,9 +87,9 @@ function strip(col: Col, d: Record<string, unknown>, role: string) {
   }
   if (col === "clients") {
     // Склад бачить лише адреси доставки і контакти приймання/логістики; реквізити й умови — ні.
-    if (role !== "store") return { id: d.id, name: d.name };
+    if (role !== "store") return { id: d.id, name: d.name, fullName: d.fullName, types: d.types, ours: d.ours };
     const contacts = ((d.contacts as Record<string, any>[]) ?? []).filter((p) => (p.roles ?? []).some((r: string) => r === "recv" || r === "log"));
-    return { id: d.id, name: d.name, ours: d.ours, addresses: d.addresses ?? [], contacts };
+    return { id: d.id, name: d.name, fullName: d.fullName, types: d.types, ours: d.ours, addresses: d.addresses ?? [], contacts };
   }
   return d;
 }
@@ -117,7 +117,7 @@ async function rebuild(w: Who) {
 async function load(w: Who) {
   const out: Record<string, unknown> = {};
   // Бухгалтеру з довідників — лише назви виробів і матеріалів (без цін), щоб уточнювати позиції рахунків.
-  const cols: readonly Col[] = w.role === "accountant" ? ["products", "materials"] : COLS;
+  const cols: readonly Col[] = w.role === "accountant" ? ["clients", "products", "materials"] : COLS;
   for (const c of COLS) out[c] = [];
   for (const c of cols) {
     if (OWNER_ONLY.includes(c) && w.role !== "owner") continue;
@@ -307,6 +307,8 @@ Deno.serve(async (req) => {
         const prev = prevRow?.data;
         const fields = {
           supplier: String(d.supplier ?? "").trim().slice(0, 200),
+          // Зв’язок із довідником контрагентів; порожньо — назву вписано вручну.
+          supplierId: String(d.supplierId ?? "").slice(0, 60),
           amount: d.amount === "" || d.amount === null || d.amount === undefined ? null : Math.round(Number(d.amount) * 100) / 100,
           purpose: String(d.purpose ?? "").trim().slice(0, 500),
           category: CATS[d.category] ? d.category : "materials",
@@ -325,7 +327,7 @@ Deno.serve(async (req) => {
           // Бухгалтер уточнює переданий рахунок: постачальника, номер і позиції. Суму не змінює.
           const acc = !may && w.role === "accountant" && ["sent", "paid", "received"].includes(prev.status);
           if (!may && !acc) return json({ error: "forbidden" }, 403);
-          const patch = acc ? { supplier: fields.supplier, number: fields.number, purpose: fields.purpose } : fields;
+          const patch = acc ? { supplier: fields.supplier, supplierId: fields.supplierId, number: fields.number, purpose: fields.purpose } : fields;
           inv = { ...prev, ...patch, lines, hist: [...(prev.hist ?? []), { at: Date.now(), by: w.tg_id, name: w.name, a: "edit" }] };
         }
         const { error } = await sb.from("invoices").upsert({ id: inv.id, data: inv, updated_at: new Date().toISOString(), updated_by: w.tg_id });

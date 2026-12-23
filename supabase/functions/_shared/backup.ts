@@ -31,12 +31,12 @@ export function workbook(db: Record<string, Record<string, any>[]>): Uint8Array 
   add("Виготовлення", ["Дата", "Замовлення", "Виріб", "Кількість", "", "Хто", "Коментар"], log("production"));
   add("Відвантаження", ["Дата", "Замовлення", "Виріб", "Кількість", "ТТН", "Хто", "Коментар"], log("shipments"));
   add("Прихід", ["Дата", "Що", "Кількість", "Сума", "Постачальник", "Хто", "Коментар"], d("receipts").map((x) => [x.date, M[x.materialId]?.name ?? "Комплект: " + (P[x.productId]?.name ?? ""), n(x.qty), n(x.sum), x.supplier, x.authorName, x.note]));
-  add("Рахунки", ["Постачальник", "Номер", "Сума", "Статус", "Оплачено", "Замовлення", "За що", "Товар"], d("invoices").map((x) => [x.supplier, x.number, n(x.amount), x.status, x.paidDate, O[x.orderId]?.number, x.purpose, x.goods === "part" ? "частково" : x.goods === "full" || x.status === "received" ? "отримано" : ""]));
+  add("Рахунки", ["Контрагент", "Номер", "Сума", "Статус", "Оплачено", "Замовлення", "За що", "Товар"], d("invoices").map((x) => [x.supplier, x.number, n(x.amount), x.status, x.paidDate, O[x.orderId]?.number, x.purpose, x.goods === "part" ? "частково" : x.goods === "full" || x.status === "received" ? "отримано" : ""]));
   add("Гроші", ["Дата", "Вид", "Гаманець", "Стаття", "Сума", "Замовлення", "Коментар", "Рахунок клієнту"], d("money").map((x) => [x.date, x.kind, x.wallet, x.category, n(x.amount), x.billId ? "" : O[x.orderId]?.number, x.note, d("billing").find((b) => b.id === x.billId)?.number]));
   add("Рахунки клієнтам", ["Дата", "Номер", "Замовлення", "Сума"], d("billing").flatMap((x) => (x.lines ?? [{ orderId: x.orderId, amount: x.amount }]).map((l: any) => [x.date, x.number, O[l.orderId]?.number, n(l.amount)])));
   add("Матеріали", ["Назва", "Одиниця", "Стартова ціна", "Мінімум"], d("materials").map((x) => [x.name, x.unit, n(x.startPrice), n(x.min)]));
   add("Техкарти", ["Виріб", "Діє з", "Матеріал", "Норма", "Одиниця"], d("cards").flatMap((c) => (c.lines ?? []).map((l: any) => [P[c.productId]?.name, c.from, M[l.materialId]?.name, n(l.qty), M[l.materialId]?.unit])));
-  add("Клієнти", ["Назва", "Код", "Контакти", "Примітка"], d("clients").map((c) => [c.name, c.code, (c.contacts ?? []).map((p: any) => [p.name, p.phone].filter(Boolean).join(" ")).join("; "), c.note]));
+  add("Контрагенти", ["Назва", "Тип", "Код", "Контакти", "Примітка"], d("clients").map((c) => [c.name, (c.types ?? []).map((t: string) => ({ buyer: "Замовник", supplier: "Постачальник", carrier: "Перевізник" } as Record<string, string>)[t]).join(", "), c.code, (c.contacts ?? []).map((p: any) => [p.name, p.phone].filter(Boolean).join(" ")).join("; "), c.note]));
   return new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" }));
 }
 
