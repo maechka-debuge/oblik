@@ -200,7 +200,7 @@ function nextNum(){
 let tt;function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),2200)}
 
 const API=window.OBLIK_API||'';let AUTH='';
-const ERR={forbidden:'Недостатньо прав для цієї дії.',unauthorized:'Сесія завершилась. Відкрийте облік знову через бота.',too_large:'Файл завеликий.',unsupported_type:'Такий тип файлу не підтримується.'};
+const ERR={no_org:'Спершу внесіть нашу організацію: Довідники → Клієнти → + Клієнт, позначка «Це наша організація».',no_buyer:'У замовлення не вказано покупця.',no_shipment:'Запис відвантаження не знайдено.',forbidden:'Недостатньо прав для цієї дії.',unauthorized:'Сесія завершилась. Відкрийте облік знову через бота.',too_large:'Файл завеликий.',unsupported_type:'Такий тип файлу не підтримується.'};
 async function api(action,body={}){
   let r;try{r=await fetch(API,{method:'POST',headers:{'content-type':'application/json','x-auth':AUTH},body:JSON.stringify({action,...body})})}catch(er){const e=new Error('offline');e.code='offline';throw e}
   let j={};try{j=await r.json()}catch(er){}
@@ -318,7 +318,7 @@ function newOrder(){return{id:uid(),number:nextNum(),clientId:'',type:'product',
 const opt=(v,l,cur)=>`<option value="${esc(v)}"${v===cur?' selected':''}>${esc(l)}</option>`;
 function vEdit(){
   const d=S.draft,g=d._gen||(d._gen={itemId:'',per:'',days:[2,4],start:today()});
-  const cl=Object.values(S.clients).sort((a,b)=>a.name.localeCompare(b.name,'uk')),pr=Object.values(S.products).sort((a,b)=>a.name.localeCompare(b.name,'uk'));
+  const cl=Object.values(S.clients).filter(c=>!c.ours||c.id===d.clientId).sort((a,b)=>a.name.localeCompare(b.name,'uk')),pr=Object.values(S.products).sort((a,b)=>a.name.localeCompare(b.name,'uk'));
   const items=d.items;
   if(!items.some(i=>i.id===g.itemId))g.itemId=items[0]?.id||'';
   const changed=d.status!=='draft'&&S.orig!==JSON.stringify(cleanSch(d.schedule));
@@ -480,7 +480,7 @@ function recLive(){const R=S.rec,e=$('#eff'),b=$('#rsave');if(e)e.innerHTML=recE
 function vRec(){
   const R=S.rec||(recInit(),S.rec),wk=role()==='worker',t=today();if(wk)R.t='make';
   let h=wk?'':`<div class="seg">${Object.keys(RT).map(k=>`<button data-a="recT" data-t="${k}" class="${R.t===k?'on':''}" aria-pressed="${R.t===k}">${RT[k]}</button>`).join('')}</div>`;
-  if(R.last)h+=`<div class="undo" role="status"><span>${esc(R.last.text)}</span><button class="btn g" data-a="recUndo">Скасувати</button></div>`;
+  if(R.last)h+=`<div class="undo" role="status"><span>${esc(R.last.text)}</span>${R.last.col==='shipments'?ttnBtn((R.last.ids||[R.last.id])[0]):''}<button class="btn g" data-a="recUndo">Скасувати</button></div>`;
   if(R.t==='in')return h+vReceiptForm(R)+vRecent('in')+vKits();
   const list=Object.values(S.dv).filter(canRec);
   if(!list.length)return h+`<div class="empty"><p><b>Немає прийнятих замовлень.</b></p><p>Записувати можна після того, як замовлення прийнято.</p></div>`;
@@ -510,7 +510,7 @@ function vRec(){
    <div class="c">${[5,10,20].map(n=>`<button data-a="recAdd" data-n="${n}">+${n}</button>`).join('')}<button data-a="recClr">Стерти</button></div>${due&&+R.qty!==due?`<button class="btn full" data-a="recDue" data-n="${due}" style="margin-top:8px;background:var(--bg)">За графіком: ${num(due)}</button>`:''}</div>
   <div class="eff" id="eff">${recEff(R)}</div>
   <details class="sec"${R.ttn||R.photo||R.busy||R.date!==t||R.note?' open':''}><summary>${R.t==='ship'?'Додати ТТН, фото, дату':'Дата і коментар'}</summary><div class="stack">
-   ${R.t==='ship'?`<label>Номер ТТН або накладної<input data-c="ttn" value="${esc(R.ttn)}" inputmode="numeric" placeholder="Необов’язково"></label>
+   ${R.t==='ship'?`<label>Номер іншої накладної (ТТН формується сама)<input data-c="ttn" value="${esc(R.ttn)}" inputmode="numeric" placeholder="Необов’язково"></label>
    <div>${R.photo?`<div class="row">${R.photoType==='application/pdf'?'<span class="st r1">PDF завантажено</span>':`<img src="${esc(S.photos[R.photo]||'')}" alt="Фото документа" style="width:88px;height:88px;object-fit:cover;border-radius:10px">`}<button class="btn g" data-a="recPhotoDel">Прибрати</button></div>`:`<label class="btn full" style="color:var(--ink)">${R.busy?'Завантажую…':'Додати фото ТТН'}<input id="ph" type="file" accept="image/*,application/pdf" style="display:none"${R.busy?' disabled':''}></label>`}</div>`:''}
    <label>Дата<input type="date" data-c="date" value="${esc(R.date)}"></label>
    <label>Коментар<input data-c="note" value="${esc(R.note)}" placeholder="Необов’язково"></label></div></details>
@@ -674,11 +674,11 @@ function vRecent(t){
   const u=S.ui;
   return`<div class="sec" style="margin-top:16px"><h3>Останні записи</h3>${list.map(x=>{
     const ed=u['e'+x.id],f=S.fix[x.id];
-    let row=`<div class="ref"><div><div><b>${t==='in'?qtyF(x.qty)+' '+esc(rUnit(x)):num(x.qty)+' шт'}</b> · ${fmtD(x.date)}</div><div class="muted" style="font-size:13px">${recentLabel(t,x)}${x.ttn?' · ТТН '+esc(x.ttn):''}${x.authorName?' · '+esc(x.authorName):''}</div></div>`;
+    let row=`<div class="ref"><div><div><b>${t==='in'?qtyF(x.qty)+' '+esc(rUnit(x)):num(x.qty)+' шт'}</b> · ${fmtD(x.date)}</div><div class="muted" style="font-size:13px">${recentLabel(t,x)}${x.ttn?' · ТТН '+esc(x.ttn):''}${x.authorName?' · '+esc(x.authorName):''}</div>${t==='ship'?ttnBtn(x.id):''}</div>`;
     if(canFix(x)&&!ed)row+=u['d'+x.id]?`<div class="row"><button class="btn d" data-a="recDel" data-c="${col}" data-id="${esc(x.id)}">Видалити</button><button class="btn g" data-a="ui" data-k="d${esc(x.id)}">Ні</button></div>`:`<div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn g" data-a="fixOpen" data-c="${col}" data-id="${esc(x.id)}">Змінити</button><button class="x" data-a="ui" data-k="d${esc(x.id)}" aria-label="Видалити запис">×</button></div>`;
     row+='</div>';
     if(ed&&f)row+=`<div class="stack" style="padding:0 0 12px"><div class="grid2"><label>Кількість<input type="number" inputmode="numeric" min="1" data-fx="${esc(x.id)}" data-k="qty" value="${esc(f.qty)}"></label><label>Дата<input type="date" data-fx="${esc(x.id)}" data-k="date" value="${esc(f.date)}"></label></div>
-      ${t==='ship'?`<label>Номер ТТН<input data-fx="${esc(x.id)}" data-k="ttn" value="${esc(f.ttn||'')}"></label>`:''}
+      ${t==='ship'?`<label>Номер іншої накладної<input data-fx="${esc(x.id)}" data-k="ttn" value="${esc(f.ttn||'')}"></label>`:''}
       ${t==='in'&&own()?`<label>Сума за позицію, ₴<input type="number" inputmode="decimal" min="0" step="any" data-fx="${esc(x.id)}" data-k="sum" value="${esc(f.sum)}"></label>`:''}${t==='in'&&!x.materialId?`<div class="chips" style="padding:0"><button class="chip${f.ply!=='own'?' on':''}" data-a="fixPly" data-id="${esc(x.id)}" data-k="sub">Фанера субпідрядника</button><button class="chip${f.ply==='own'?' on':''}" data-a="fixPly" data-id="${esc(x.id)}" data-k="own">Наша фанера</button></div>`:''}
       ${t==='in'?`<label>За рахунком<select data-fx="${esc(x.id)}" data-k="invoiceId">${invOpts(f.invoiceId)}</select></label>`:''}
       <div id="fmsg-${esc(x.id)}"></div><div class="row"><button class="btn p" data-a="fixSave" data-c="${col}" data-id="${esc(x.id)}">Зберегти</button><button class="btn g" data-a="fixClose" data-id="${esc(x.id)}">Скасувати</button></div></div>`;
@@ -1034,17 +1034,26 @@ function todo(){
   return L;
 }
 /* Зроблено за день: за датою, вказаною в записі. Без грошей. */
+/* Накладна (ТТН) на відвантаження: PDF приходить у чат бота. */
+const ttnBtn=id=>{const x=(S.shipments||{})[id];return x?`<button class="tl-a" data-a="ttn" data-id="${esc(id)}"${S.ttnBusy?' disabled':''}>${S.ttnBusy===id?'Формую…':x.docNo?'ТТН № '+esc(x.docNo)+' · надіслати ще':'Накладна PDF'}</button>`:''};
+async function sendTtn(id){
+  if(S.ttnBusy)return;S.ttnBusy=id;render();
+  try{const r=await api('ttn',{id});r.docs.forEach(d=>{S.shipments={...S.shipments,[d.id]:d}});
+    toast('ТТН № '+r.number+' у чаті бота'+(r.warn.length?'. Немає коду: '+r.warn.join(', '):''))}
+  catch(er){toast(errText(er))}
+  S.ttnBusy='';render();
+}
 function vDay(){
   const off=S.dayOff||0,dt=new Date(today()+'T12:00:00Z');dt.setUTCDate(dt.getUTCDate()-off);const day=dt.toISOString().slice(0,10);
   const of=col=>Object.values(S[col]||{}).filter(x=>x.date===day).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)),total=l=>l.reduce((s,x)=>s+(+x.qty||0),0);
-  const group=(list,key)=>{const g={};list.forEach(x=>{const k=key(x),e=g[k]||(g[k]={qty:0,who:new Set(),ttn:new Set()});e.qty+=+x.qty||0;if(x.authorName)e.who.add(x.authorName);if(x.ttn)e.ttn.add(x.ttn)});return Object.entries(g)};
+  const group=(list,key)=>{const g={};list.forEach(x=>{const k=key(x),e=g[k]||(g[k]={id:x.id,qty:0,who:new Set(),ttn:new Set()});e.qty+=+x.qty||0;if(x.authorName)e.who.add(x.authorName);if(x.ttn)e.ttn.add(x.ttn)});return Object.entries(g)};
   const ord=x=>S.orders[x.orderId]||{};
   const made=of('production'),sent=of('shipments'),came=of('receipts');
-  const line=(name,sub,val)=>`<div class="ref"><div><div>${esc(name)}</div>${sub?`<div class="muted" style="font-size:13px">${esc(sub)}</div>`:''}</div><b style="white-space:nowrap">${val}</b></div>`;
+  const line=(name,sub,val,extra='')=>`<div class="ref"><div><div>${esc(name)}</div>${sub?`<div class="muted" style="font-size:13px">${esc(sub)}</div>`:''}${extra}</div><b style="white-space:nowrap">${val}</b></div>`;
   const part=(title,sum,rows)=>`<div style="margin-top:10px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>${title}</b><b>${sum}</b></div>${rows||'<p class="muted" style="margin:0;font-size:13px">нічого не записано</p>'}</div>`;
   return`<section class="blk"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:center"><h3 style="margin:0">Зроблено ${off===0?'сьогодні':off===1?'вчора':fmtD(day)}</h3><div class="row" style="flex-wrap:nowrap;gap:6px"><button class="btn" data-a="dayNav" data-n="1" aria-label="Попередній день">‹</button><button class="btn" data-a="dayNav" data-n="-1" aria-label="Наступний день"${off?'':' disabled style="opacity:.35"'}>›</button></div></div>
   ${part('Зібрано',num(total(made))+' шт',group(made,x=>iname(ord(x),x.itemId)).map(([n,e])=>line(n,[...e.who].join(', '),num(e.qty)+' шт')).join(''))}
-  ${part('Відвантажено',num(total(sent))+' шт',group(sent,x=>'№ '+(ord(x).number||'?')+' · '+cname(ord(x).clientId)).map(([n,e])=>line(n,[e.ttn.size?'ТТН '+[...e.ttn].join(', '):'',...e.who].filter(Boolean).join(' · '),num(e.qty)+' шт')).join(''))}
+  ${part('Відвантажено',num(total(sent))+' шт',group(sent,x=>'№ '+(ord(x).number||'?')+' · '+cname(ord(x).clientId)).map(([n,e])=>line(n,[e.ttn.size?'ТТН '+[...e.ttn].join(', '):'',...e.who].filter(Boolean).join(' · '),num(e.qty)+' шт',ttnBtn(e.id))).join(''))}
   ${part('Прийшло',came.length?'':'—',came.map(r=>line(rName(r),[r.supplier,r.authorName].filter(Boolean).join(' · '),qtyF(r.qty)+' '+esc(rUnit(r)))).join(''))}</section>`;
 }
 function vHome(){
@@ -1164,7 +1173,7 @@ function anBars(b){
 function vAn(){
   const a=anS(),owner=role()==='owner',X=anData(),{P,D,made,madeP,sent,sentP,mats}=X,day=a.mode==='day';
   const was=(cur,old,f)=>!old?'раніше: 0':day?P.prev+': '+f(old):(cur>=old?'+':'−')+Math.round(Math.abs(cur-old)/old*100)+'% · '+P.prev;
-  const q=l=>anSum(l,x=>x.q),sht=v=>num(v)+' шт',prods=Object.values(S.products).sort((x,y)=>x.name.localeCompare(y.name,'uk')),clients=Object.values(S.clients).sort((x,y)=>x.name.localeCompare(y.name,'uk'));
+  const q=l=>anSum(l,x=>x.q),sht=v=>num(v)+' шт',prods=Object.values(S.products).sort((x,y)=>x.name.localeCompare(y.name,'uk')),clients=Object.values(S.clients).filter(c=>!c.ours).sort((x,y)=>x.name.localeCompare(y.name,'uk'));
   let h=`<button class="btn g" data-a="go" data-v="home" style="padding-left:0">‹ Сьогодні</button>
   <div class="seg">${[['day','День'],['week','Тиждень'],['month','Місяць'],['range','Період']].map(([k,l])=>`<button class="${a.mode===k?'on':''}" data-a="anMode" data-k="${k}">${l}</button>`).join('')}</div>
   ${a.mode==='range'?`<div class="grid2" style="margin-bottom:10px"><label>З<input type="date" data-an="from" value="${esc(a.from)}"></label><label>По<input type="date" data-an="to" value="${esc(a.to)}"></label></div>`
@@ -1247,7 +1256,7 @@ function vClientList(){
   const list=Object.values(S.clients).sort((a,b)=>a.name.localeCompare(b.name,'uk'));
   return`<div class="sec"><div class="row" style="justify-content:space-between"><h3>Клієнти · ${list.length}</h3>${S.fin?'<button class="btn g" data-a="cNew">+ Клієнт</button>':''}</div>
   ${list.length?list.map(c0=>{const c=clientNorm(c0),m=c.contacts.find(x=>x.main)||c.contacts[0],[sl,sc]=CSTAT[c.status]||CSTAT.active;
-    return`<div class="ref" data-a="cOpen" data-id="${esc(c.id)}" style="cursor:pointer"><div><div>${esc(c.name)}</div><div class="muted" style="font-size:13px">${esc([m&&m.name,m&&m.phone].filter(Boolean).join(' · ')||'контактів немає')}</div></div>${S.fin?`<span class="st ${sc}">${sl}</span>`:''}</div>`}).join(''):'<p class="muted" style="margin:8px 0 0">Клієнтів ще немає.</p>'}</div>`;
+    return`<div class="ref" data-a="cOpen" data-id="${esc(c.id)}" style="cursor:pointer"><div><div>${esc(c.name)}${c.ours?' <span class="st s1">наша організація</span>':''}</div><div class="muted" style="font-size:13px">${esc([m&&m.name,m&&m.phone].filter(Boolean).join(' · ')||'контактів немає')}</div></div>${S.fin?`<span class="st ${sc}">${sl}</span>`:''}</div>`}).join(''):'<p class="muted" style="margin:8px 0 0">Клієнтів ще немає.</p>'}</div>`;
 }
 function vClient(){
   const c0=S.clients[S.cid];if(!c0)return`<div class="empty">Клієнта не знайдено. <button class="btn g" data-a="go" data-v="refs">До довідників</button></div>`;
@@ -1296,6 +1305,7 @@ function vClientEdit(){
   <h3 style="margin:16px 0 8px">Контактні особи</h3>${d.contacts.map(cl).join('')}<button class="btn full" data-a="cAddContact" style="margin-bottom:12px">+ Контактна особа</button>
   <h3 style="margin:8px 0 8px">Адреси доставки</h3>${d.addresses.map(al).join('')}<button class="btn full" data-a="cAddAddr" style="margin-bottom:12px">+ Адреса доставки</button>
   <div class="sec stack"><h3>Реквізити</h3>
+   ${role()==='owner'?`<label style="display:flex;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" data-cf="ours" style="width:22px;min-height:22px"${d.ours?' checked':''}>Це наша організація (продавець у накладних)</label>`:''}
    <div class="grid2"><label>ЄДРПОУ / ІПН<input data-cf="code" inputmode="numeric" value="${esc(d.code||'')}"></label><label style="display:flex;align-items:center;gap:8px;color:var(--ink);margin-top:20px"><input type="checkbox" data-cf="vat" style="width:22px;min-height:22px"${d.vat?' checked':''}>Платник ПДВ</label></div>
    <label>Юридична адреса<input data-cf="legalAddress" value="${esc(d.legalAddress||'')}"></label>
    <div class="grid2"><label>IBAN<input data-cf="iban" value="${esc(d.iban||'')}" placeholder="UA…"></label><label>Сайт<input data-cf="site" value="${esc(d.site||'')}"></label></div></div>
@@ -1787,6 +1797,7 @@ M.addEventListener('click',async e=>{
     case'recProd':Object.assign(S.rec,{productId:k.id,msg:'',over:false,last:null});render();break;
     case'recTile':Object.assign(S.rec,{orderId:k.id,itemId:k.i,msg:'',over:false,last:null});render();break;
     case'recClr':S.rec.qty='';S.rec.over=false;render();break;
+    case'ttn':await sendTtn(k.id);break;
     case'recUndo':{const l=S.rec.last;a.disabled=true;const inv=l.col==='receipts'&&(S.receipts[l.id]||{}).invoiceId;for(const id of l.ids||[l.id])await del(l.col,id);if(inv)await syncGoods(inv);S.rec.last=null;S.rec.msg='';S.rec.qty=String(l.qty);toast('Запис скасовано');render();break}
     case'ui':S.ui={...S.ui,[k.k]:!S.ui[k.k]};if(k.k==='mset')S.msd=null;render();break;
     case'edit':{const o=S.dv[S.id];S.draft=JSON.parse(JSON.stringify(o));['base','made','shippedTot','sh','pr'].forEach(k=>delete S.draft[k]);S.draft.status=o.base;S.draft.payment=S.draft.payment||{prepayPct:'',deferDays:''};S.orig=JSON.stringify(cleanSch(o.schedule));S.view='edit';render();window.scrollTo(0,0);break}

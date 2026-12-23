@@ -1,5 +1,6 @@
 // API застосунку. Кожен запит перевіряє, хто це (Telegram initData або сесія з веб-входу), і що йому дозволено.
 import { sb, verifyInitData, token, fullName, tg, ROLES } from "../_shared/common.ts";
+import { sendTtn } from "../_shared/ttn-send.ts";
 import { weeklyBackup, sendSheets } from "../_shared/backup.ts";
 import { act, notifyNew, cleanLines, SUBMIT, APPROVE, CATS } from "../_shared/invoices.ts";
 
@@ -229,6 +230,15 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
 
+      // Накладна на відвантаження: PDF у чат того, хто натиснув. Цін у ній немає, тому доступна і складу.
+      case "ttn": {
+        if (!WRITE.shipments.includes(w.role)) return json({ error: "forbidden" }, 403);
+        const r = await sendTtn(w.tg_id, String(body.id ?? ""));
+        if ("error" in r) return json({ error: r.error }, 409);
+        for (const c of r.changed) await audit(w, "shipments", c.id, "update", c.before, c.after);
+        return json({ ok: true, number: r.number, docs: r.changed.map((c) => c.after), warn: r.warn });
+      }
+
       case "put": {
         const col = body.col as Col, doc = body.doc as Record<string, any>;
         if (!COLS.includes(col) || !doc?.id) return json({ error: "bad_request" }, 400);
@@ -242,6 +252,9 @@ Deno.serve(async (req) => {
         const data: Record<string, any> = { ...doc, author: prev?.data?.author ?? w.tg_id, authorName: prev?.data?.authorName ?? w.name };
         // Хто не бачить суми приходу, той її й не змінює.
         if (col === "receipts" && w.role !== "owner" && prev) data.sum = prev.data?.sum ?? "";
+        // Позначку «наша організація» ставить лише власник; номер накладної не губиться при виправленні запису.
+        if (col === "clients" && w.role !== "owner") data.ours = prev?.data?.ours ?? false;
+        if (col === "shipments" && prev?.data?.docNo) data.docNo = prev.data.docNo;
         const { error } = await sb.from(col).upsert({ id: doc.id, data, updated_at: new Date().toISOString(), updated_by: w.tg_id });
         if (error) throw error;
         await audit(w, col, doc.id, prev ? "update" : "insert", prev?.data ?? null, data);

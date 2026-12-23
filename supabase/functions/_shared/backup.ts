@@ -40,7 +40,7 @@ export function workbook(db: Record<string, Record<string, any>[]>): Uint8Array 
   return new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" }));
 }
 
-async function sendDoc(chat: number, name: string, bytes: Uint8Array, type: string, caption = "") {
+export async function sendDoc(chat: number, name: string, bytes: Uint8Array, type: string, caption = "") {
   const f = new FormData();
   f.set("chat_id", String(chat));
   if (caption) f.set("caption", caption);
