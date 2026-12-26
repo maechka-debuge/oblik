@@ -42,6 +42,13 @@ async function owners(): Promise<number[]> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ASK = "Напишіть суму і постачальника одним повідомленням, наприклад:\n<code>12500 Черкіс, коробки 760</code>";
 
+/** З підпису видно, що це послуга, — тоді не чекатимемо товар. Інакше категорію не чіпаємо. */
+function serviceCategory(t: string): { category?: string } {
+  const found = ([["delivery", /доставк|перевез/i], ["cutting", /порізк/i], ["rent", /оренд/i], ["utilities", /комунал|електроенерг|інтернет/i], ["repair", /ремонт/i], ["services", /послуг/i]] as [string, RegExp][])
+    .find(([, re]) => re.test(t));
+  return found ? { category: found[0] } : {};
+}
+
 function splitText(t: string) {
   const m = t.match(/^(.+?)\s*[,;—–]\s*(.+)$/);
   if (m) return { supplier: m[1], purpose: m[2] };
@@ -77,7 +84,7 @@ async function onInvoiceFile(m: any, me: any) {
   const file = { tgFileId: fileId, type, kind, path };
   const cap = m.caption ? parseCaption(m.caption) : null;
   const patch: Record<string, unknown> = {};
-  if (cap) Object.assign(patch, { amount: cap.amount, ...splitText(cap.text) });
+  if (cap) Object.assign(patch, { amount: cap.amount, ...splitText(cap.text), ...serviceCategory(cap.text) });
   const id = m.media_group_id ? `mg${m.chat.id}-${m.media_group_id}` : crypto.randomUUID();
   const base = { id, supplier: "", amount: null, purpose: "", category: "materials", orderId: "", number: "", status: "new",
     createdBy: me.tg_id, createdByName: me.name, createdAt: Date.now(), hist: [{ at: Date.now(), by: me.tg_id, name: me.name, a: "create" }] };
@@ -102,7 +109,7 @@ async function onInvoiceText(m: any, me: any, invId: string): Promise<boolean> {
   const cap = parseCaption(m.text);
   if (!cap.amount) { await send(m.chat.id, "Не бачу суми. " + ASK); return true; }
   const before = structuredClone(inv);
-  Object.assign(inv, { amount: cap.amount, ...(cap.text ? splitText(cap.text) : {}) });
+  Object.assign(inv, { amount: cap.amount, ...(cap.text ? { ...splitText(cap.text), ...serviceCategory(cap.text) } : {}) });
   await sb.from("invoices").update({ data: inv, updated_at: new Date().toISOString(), updated_by: me.tg_id }).eq("id", inv.id);
   await sb.from("audit").insert({ tg_id: me.tg_id, tbl: "invoices", row_id: inv.id, action: "update", before, after: inv });
   await sb.from("bot_state").delete().eq("tg_id", me.tg_id);

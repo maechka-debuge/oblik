@@ -18,8 +18,14 @@ export const CATS: Record<string, string> = {
   cutting: "Порізка, субпідряд",
   fittings: "Фурнітура, комплектуючі",
   delivery: "Доставка",
-  other: "Інше",
+  rent: "Оренда",
+  utilities: "Комунальні, електрика, зв’язок",
+  repair: "Ремонт і обслуговування",
+  services: "Інші послуги",
+  other: "Інші товари",
 };
+/** Послуги: товар за такими рахунками не очікується. */
+export const SERVICES = ["delivery", "cutting", "rent", "utilities", "repair", "services"];
 export const SUBMIT = ["owner", "manager", "store"];
 export const APPROVE = ["owner"];
 export const PAY = ["accountant", "owner"];
@@ -167,7 +173,8 @@ export async function act(w: Who, id: string, action: string, extra: Record<stri
     }
     if (action === "paid") {
       for (const o of await others(["owner"])) await tg("sendMessage", { chat_id: o, parse_mode: "HTML", text: `✅ Бухгалтер оплатив рахунок (${esc(w.name)})\n` + s });
-      if (inv.createdBy !== w.tg_id) await tg("sendMessage", { chat_id: inv.createdBy, parse_mode: "HTML", text: (goodsOf(inv) === "full" ? "✅ Рахунок оплачено.\n" : "✅ Рахунок оплачено, можна забирати товар.\n") + s, ...(goodsOf(inv) === "full" ? {} : { reply_markup: kbRecv(inv.id) }) });
+      const noGoods = goodsOf(inv) === "full" || SERVICES.includes(inv.category);
+      if (inv.createdBy !== w.tg_id) await tg("sendMessage", { chat_id: inv.createdBy, parse_mode: "HTML", text: (noGoods ? "✅ Рахунок оплачено.\n" : "✅ Рахунок оплачено, можна забирати товар.\n") + s, ...(noGoods ? {} : { reply_markup: kbRecv(inv.id) }) });
     }
     if (action === "part") {
       for (const o of await others(["owner"])) await tg("sendMessage", { chat_id: o, parse_mode: "HTML", text: `📦 Отримано частину товару за рахунком (${esc(w.name)})\n` + s });

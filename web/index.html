@@ -623,7 +623,7 @@ function vKits(){
   ${ids.map(id=>{const x=k[id],st=x.in-x.used,buy=Math.max(0,x.need-st);return`<tr><td>${esc(pname(id))}</td><td class="n"><b style="${st<0?'color:var(--red)':''}">${num(st)}</b></td><td class="n">${num(x.need)}</td><td class="n">${buy?`<span class="st r6">${num(buy)}</span>`:'<span class="st r4">вистачає</span>'}</td>${own?`<td class="n">${kitPrice(x)?money(kitPrice(x)):'—'}</td>`:''}</tr>`}).join('')}</table></div>
   <p class="muted" style="font-size:12px;margin:8px 0 0">Кожен запис «Виготовлено» списує 1 комплект на 1 виріб. Прихід — з рахунку («Товар отримано») або тут, «Прихід».${own?' Ціна — середня за рахунками, до яких прив’язано прихід.':''}</p></div>`;
 }
-function invChoices(cur){const l=Object.values(S.invoices||{}).filter(x=>x.status!=='rejected').sort((a,b)=>(goodsOf(a)==='full')-(goodsOf(b)==='full')||(b.createdAt||0)-(a.createdAt||0)),top=l.slice(0,40);if(cur&&!top.some(x=>x.id===cur)&&S.invoices[cur])top.push(S.invoices[cur]);return top}
+function invChoices(cur){const l=Object.values(S.invoices||{}).filter(x=>x.status!=='rejected'&&!isService(x)).sort((a,b)=>(goodsOf(a)==='full')-(goodsOf(b)==='full')||(b.createdAt||0)-(a.createdAt||0)),top=l.slice(0,40);if(cur&&!top.some(x=>x.id===cur)&&S.invoices[cur])top.push(S.invoices[cur]);return top}
 const invOpts=cur=>opt('','Без рахунку',cur||'')+invChoices(cur).map(x=>opt(x.id,[x.supplier||'—',+x.amount>0?money(x.amount):'',fmtTs(x.createdAt),goodsOf(x)==='full'?'отримано':['new','sent'].includes(x.status)?'не оплачено':''].filter(Boolean).join(' · '),cur||'')).join('');
 const goodsOf=x=>x.goods||(x.status==='received'?'full':invReceipts(x.id).length?'part':'');
 const refObj=ref=>{const r={};setRV(r,ref||'');return r};
@@ -931,7 +931,7 @@ async function bSave(){
 }
 
 /* ---------- documents: journals and trees ---------- */
-const DF={sup:{all:['Усі',()=>true],unpaid:['Не оплачені',x=>['new','sent'].includes(x.status)],wait:['Не отримані',x=>x.status!=='rejected'&&goodsOf(x)!=='full'],rejected:['Відхилені',x=>x.status==='rejected']},
+const DF={sup:{all:['Усі',()=>true],unpaid:['Не оплачені',x=>['new','sent'].includes(x.status)],wait:['Не отримані',x=>x.status!=='rejected'&&!isService(x)&&goodsOf(x)!=='full'],rejected:['Відхилені',x=>x.status==='rejected']},
   cli:{all:['Усі',()=>true],unpaid:['Не оплачені',b=>billLeft(b)>.5],paid:['Оплачені',b=>billLeft(b)<=.5],nobill:['Без рахунку',()=>false]}};
 const tn=(title,sub,kids,extra)=>`<div class="tn"><div class="th"><span>${title}</span>${extra?`<b>${extra}</b>`:''}</div>${sub?`<small>${sub}</small>`:''}${kids?`<div class="tk">${kids}</div>`:''}</div>`;
 const tlink=(a,id,text,x='')=>`<button class="tl-a" data-a="${a}" data-id="${esc(id)}" ${x}>${text}</button>`;
@@ -974,7 +974,7 @@ function docList(){
   if(t==='sup'){
     const l=Object.values(S.invoices||{}).filter(DF.sup[f][1]).filter(x=>has([x.supplier,x.number,x.purpose,x.amount,fmtD(x.paidDate||''),...(x.lines||[]).map(lineName)])).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
     return l.map(x=>{const[sl,sc]=IST[x.status==='received'?'paid':x.status]||IST.new,[gl,gc]=GST[goodsOf(x)];
-      return docRow(x.id,esc(x.supplier||'Контрагент не вказаний'),esc([fmtTs(x.createdAt),x.number?'№ '+x.number:'',x.purpose].filter(Boolean).join(' · ')),+x.amount>0?money(x.amount):'—',badge(sl,sc)+(x.status==='rejected'?'':badge(gl,gc)),()=>supTree(x))}).join('')||'<div class="empty">Нічого не знайдено.</div>';
+      return docRow(x.id,esc(x.supplier||'Контрагент не вказаний'),esc([fmtTs(x.createdAt),x.number?'№ '+x.number:'',x.purpose].filter(Boolean).join(' · ')),+x.amount>0?money(x.amount):'—',badge(sl,sc)+(x.status==='rejected'?'':isService(x)?badge('Послуга','s1'):badge(gl,gc)),()=>supTree(x))}).join('')||'<div class="empty">Нічого не знайдено.</div>';
   }
   if(f==='nobill')return noBill().filter(x=>has([cname(x.o.clientId),x.o.number])).map(({o,p})=>docRow(o.id,'Замовлення № '+esc(o.number),esc(cname(o.clientId))+' · відвантажено на '+money(p.shippedSum),money(p.shippedSum-p.billed),badge('Без рахунку','s2'),()=>orderNode(o))).join('')||'<div class="empty">На все відвантажене є рахунки.</div>';
   const l=Object.values(S.billing||{}).filter(DF.cli[f][1]).filter(b=>has([cname(billClient(b)),b.number,billNums(b),b.amount,b.note])).sort((a,b)=>a.date<b.date?1:-1);
@@ -1065,7 +1065,7 @@ function todo(){
   const inv=Object.values(S.invoices||{}).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)),A=(a,id,x='')=>`data-a="${a}" data-id="${esc(id)}" ${x}`;
   if(own&&!mset().date)add('Залишки на рахунку і в касі','Потрібні, щоб рахувати гроші','Внести','data-a="go" data-v="money"',1);
   if(own)inv.filter(x=>x.status==='new').forEach(x=>add(+x.amount>0?'Рахунок на '+money(x.amount):'Рахунок без суми',esc([x.supplier,x.purpose].filter(Boolean).join(', ')||'Контрагент не вказаний'),'Погодити',A('invShow',x.id),1));
-  inv.filter(x=>x.status==='paid'&&goodsOf(x)!=='full'&&(own||x.createdBy===me)).forEach(x=>add(goodsOf(x)==='part'?'Забрати решту товару':'Забрати товар',esc([x.supplier,x.purpose].filter(Boolean).join(', '))+' · оплачено','Отримано',A('invShow',x.id,'data-t="rc"')));
+  inv.filter(x=>x.status==='paid'&&!isService(x)&&goodsOf(x)!=='full'&&(own||x.createdBy===me)).forEach(x=>add(goodsOf(x)==='part'?'Забрати решту товару':'Забрати товар',esc([x.supplier,x.purpose].filter(Boolean).join(', '))+' · оплачено','Отримано',A('invShow',x.id,'data-t="rc"')));
   if(Object.keys(S.receipts).length||Object.keys(S.stockdocs).length){
     const n=needs(),low=Object.keys(n).map(id=>({id,n:n[id],q:+((S.stock[id]||{}).qty||0)})).filter(x=>x.n-x.q>1e-6);
     if(low.length>2)add('Бракує матеріалів: '+low.length,esc(low.slice(0,2).map(x=>matName(x.id)).join(', '))+' та інші','До складу','data-a="go" data-v="stock"');
@@ -1634,7 +1634,7 @@ async function impSave(){
 }
 /* order: plan vs fact */
 function orderMargin(o){
-  const tx=taxPct()/100,direct=Object.values(S.invoices).filter(x=>x.orderId===o.id&&x.status!=='rejected'&&['delivery','other'].includes(x.category)).reduce((s,x)=>s+(+x.amount||0),0);
+  const tx=taxPct()/100,direct=Object.values(S.invoices).filter(x=>x.orderId===o.id&&x.status!=='rejected'&&['delivery','other','repair','services'].includes(x.category)).reduce((s,x)=>s+(+x.amount||0),0);
   const P={rev:0,mat:0,lab:0},F={rev:0,mat:0,lab:0};let noCard=0,miss=0,test=0;
   (o.items||[]).forEach(it=>{const q=+it.qty||0,pr=+it.price||0,c=cardAt(it.productId,today()),k=c?cardCost(c,pr):null;
     if(!c)noCard++;else{if(k.miss)miss++;if(c.test)test++}
@@ -1656,12 +1656,17 @@ function vOrderMoney(o,t){
 
 /* ---------- invoices ---------- */
 const IST={new:['На погодженні','s2'],sent:['Передано бухгалтеру','s1'],paid:['Оплачено','s4'],received:['Товар отримано','s5'],rejected:['Відхилено','s6']};
-const ICAT={kits:'Комплекти деталей (субпідряд)',materials:'Матеріали',boxes:'Покупні вироби, коробки',cutting:'Порізка, субпідряд',fittings:'Фурнітура, комплектуючі',delivery:'Доставка',other:'Інше'};
+/* За що платимо: товари (чекаємо прихід) і послуги (нічого отримувати не треба). */
+const IGOODS={kits:'Комплекти деталей (субпідряд)',materials:'Матеріали',boxes:'Покупні вироби, коробки',fittings:'Фурнітура, комплектуючі',other:'Інші товари'};
+const ISERV={delivery:'Доставка',cutting:'Порізка, субпідряд',rent:'Оренда',utilities:'Комунальні, електрика, зв’язок',repair:'Ремонт і обслуговування',services:'Інші послуги'};
+const ICAT={...IGOODS,...ISERV};
+/* Послуга без записаного приходу: позначок і кнопок про товар немає. */
+const isService=x=>!!ISERV[x.category]&&!invReceipts(x.id).length;
 const role=()=>S.me&&S.me.role;
 const canSubmit=()=>['owner','manager','store'].includes(role());
 const canApprove=()=>role()==='owner';
 const canPay=()=>['accountant','owner'].includes(role());
-const IFILT={new:['На погодженні',x=>x.status==='new'],sent:['До оплати',x=>x.status==='sent'],paid:['Оплачено',x=>['paid','received'].includes(x.status)],wait:['Чекаємо товар',x=>x.status!=='rejected'&&(goodsOf(x)==='part'||x.status==='paid'&&!goodsOf(x))],received:['Отримано',x=>x.status!=='rejected'&&goodsOf(x)==='full'],owe:['Отримано, не оплачено',x=>['new','sent'].includes(x.status)&&!!goodsOf(x)],rejected:['Відхилено',x=>x.status==='rejected'],all:['Усі',()=>true]};
+const IFILT={new:['На погодженні',x=>x.status==='new'],sent:['До оплати',x=>x.status==='sent'],paid:['Оплачено',x=>['paid','received'].includes(x.status)],wait:['Чекаємо товар',x=>x.status!=='rejected'&&!isService(x)&&(goodsOf(x)==='part'||x.status==='paid'&&!goodsOf(x))],received:['Отримано',x=>x.status!=='rejected'&&!isService(x)&&goodsOf(x)==='full'],owe:['Отримано, не оплачено',x=>['new','sent'].includes(x.status)&&!isService(x)&&!!goodsOf(x)],rejected:['Відхилено',x=>x.status==='rejected'],all:['Усі',()=>true]};
 const GST={'':['Товар не отримано','r0'],part:['Отримано частково','s2'],full:['Товар отримано','s5']};
 const fmtTs=t=>t?new Date(t).toLocaleDateString('uk-UA',{day:'numeric',month:'short'}):'';
 const fileUrl=f=>S.photos[f.path]||'';
@@ -1671,16 +1676,16 @@ function invCard(x){
   if(x.status==='new'&&canApprove())a+=`<button class="btn p" data-a="invAct" data-act="send" data-id="${esc(x.id)}"${+x.amount>0?'':' disabled'}>Передати бухгалтеру</button>`;
   if(x.status==='sent'&&canPay())a+=`<button class="btn p" data-a="invAct" data-act="paid" data-id="${esc(x.id)}">Оплачено</button>`;
   const rcs=invReceipts(x.id);
-  const mayG=x.status!=='rejected'&&canSubmit()&&(role()!=='store'||own);
+  const serv=isService(x),mayG=!serv&&x.status!=='rejected'&&canSubmit()&&(role()!=='store'||own);
   if(mayG&&!u['rc'+x.id])a+=g==='full'?`<button class="btn" data-a="ui" data-k="rc${esc(x.id)}">+ Що прийшло</button>`:`<button class="btn${x.status==='paid'?' p':''}" data-a="ui" data-k="rc${esc(x.id)}">Товар прийшов…</button>`;
-  if(canApprove()&&(x.goods||x.status==='received'))a+=`<button class="btn g" data-a="invAct" data-act="unreceived" data-id="${esc(x.id)}">Скасувати «отримано»</button>`;
+  if(canApprove()&&!serv&&(x.goods||x.status==='received'))a+=`<button class="btn g" data-a="invAct" data-act="unreceived" data-id="${esc(x.id)}">Скасувати «отримано»</button>`;
   if(x.status==='rejected'&&canApprove())a+=`<button class="btn" data-a="invAct" data-act="reopen" data-id="${esc(x.id)}">Повернути на погодження</button>`;
   if(canApprove()||(own&&x.status==='new')||(acc&&x.status!=='new'&&x.status!=='rejected'))a+=`<button class="btn" data-a="invEdit" data-id="${esc(x.id)}">Змінити</button>`;
   if(['new','sent'].includes(x.status)&&canApprove())a+=`<button class="btn g" data-a="ui" data-k="rj${esc(x.id)}" style="color:var(--red)">Відхилити…</button>`;
   const files=(x.files||[]).map((f,i)=>{const url=fileUrl(f);if(!url)return'';return String(f.type).startsWith('image/')?`<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="Рахунок, сторінка ${i+1}" style="width:64px;height:64px;object-fit:cover;border-radius:8px"></a>`:`<a href="${esc(url)}" target="_blank" rel="noopener" class="st r1" style="text-decoration:none">PDF ${i+1}</a>`}).join('');
-  const dates=[`подав ${esc(x.createdByName||'')} ${fmtTs(x.createdAt)}`,x.sentAt?`передано ${fmtTs(x.sentAt)}`:'',x.paidDate?`оплачено ${fmtD(x.paidDate)}`:'',x.receivedAt?`отримано ${fmtTs(x.receivedAt)}`:''].filter(Boolean).join(' · ');
+  const dates=[`подав ${esc(x.createdByName||'')} ${fmtTs(x.createdAt)}`,x.sentAt?`передано ${fmtTs(x.sentAt)}`:'',x.paidDate?`оплачено ${fmtD(x.paidDate)}`:'',x.receivedAt&&!serv?`отримано ${fmtTs(x.receivedAt)}`:''].filter(Boolean).join(' · ');
   return`<div class="card" style="cursor:default${S.invOpen===x.id?';border-color:var(--acc)':''}" id="inv-${esc(x.id)}">
-    <div class="top"><div><b>${esc(x.supplier||'Контрагент не вказаний')}</b><div class="muted" style="font-size:14px">${esc([x.purpose,ICAT[x.category],o?'№ '+o.number:'',x.number?'рах. '+x.number:''].filter(Boolean).join(' · '))}</div></div><div style="text-align:right"><b style="font-size:18px;white-space:nowrap">${+x.amount>0?money(x.amount):'—'}</b><div><span class="st ${sc}" style="margin-top:4px">${sl}</span></div>${x.status==='rejected'?'':`<div><span class="st ${gc}" style="margin-top:4px">${gl}</span></div>`}</div></div>
+    <div class="top"><div><b>${esc(x.supplier||'Контрагент не вказаний')}</b><div class="muted" style="font-size:14px">${esc([x.purpose,ICAT[x.category],o?'№ '+o.number:'',x.number?'рах. '+x.number:''].filter(Boolean).join(' · '))}</div></div><div style="text-align:right"><b style="font-size:18px;white-space:nowrap">${+x.amount>0?money(x.amount):'—'}</b><div><span class="st ${sc}" style="margin-top:4px">${sl}</span></div>${x.status==='rejected'?'':`<div><span class="st ${serv?'s1':gc}" style="margin-top:4px">${serv?'Послуга':gl}</span></div>`}</div></div>
     ${files?`<div class="row" style="margin-top:10px">${files}</div>`:''}
     <div class="muted" style="font-size:12px;margin-top:8px">${dates}</div>
     ${(l=>l?`<div class="row" style="gap:14px">${l}</div>`:'')([[lk('cli',x.supplierId),'Картка контрагента ›'],[o?lk('ord',o.id):'',o?'Замовлення № '+esc(o.number)+' ›':'']].filter(p=>p[0]).map(p=>`<button class="tl-a"${p[0]}>${p[1]}</button>`).join(''))}
@@ -1721,8 +1726,8 @@ function vExpenses(all){
 }
 function invNew(){return{id:uid(),supplier:'',supplierId:'',amount:'',purpose:'',category:'materials',orderId:'',number:'',files:[],lines:[]}}
 function vInvLines(d){
-  return`<div class="stack"><div><b style="font-size:14px">Що замовили</b> <span class="muted" style="font-size:12px">· необов’язково</span></div>
-  ${(d.lines||[]).map((l,n)=>`<div class="line stack" style="margin:0"><label>Позиція<select data-il="${n}" data-k="ref">${rvOpts(l.ref||'').replace('>Оберіть<','>Своїми словами<')}</select></label>
+  return`<div class="stack"><div><b style="font-size:14px">${ISERV[d.category]?'Позиції':'Що замовили'}</b> <span class="muted" style="font-size:12px">· необов’язково</span></div>
+  ${(d.lines||[]).map((l,n)=>`<div class="line stack" style="margin:0">${ISERV[d.category]&&!l.ref?'':`<label>Позиція<select data-il="${n}" data-k="ref">${rvOpts(l.ref||'').replace('>Оберіть<','>Своїми словами<')}</select></label>`}
    ${l.ref?'':`<label>Назва<input data-il="${n}" data-k="text" value="${esc(l.text||'')}" placeholder="Наприклад: скоби"></label>`}
    <div class="grid2"><label>Кількість<input type="number" inputmode="decimal" min="0" step="any" data-il="${n}" data-k="qty" value="${esc(l.qty??'')}"></label><label>Сума, ₴<input type="number" inputmode="decimal" min="0" step="0.01" data-il="${n}" data-k="sum" value="${esc(l.sum??'')}"></label></div>
    <div class="row"><button class="btn g" data-a="ilDel" data-n="${n}">Прибрати позицію</button></div></div>`).join('')}
@@ -1737,9 +1742,9 @@ function vInvEdit(){
    ${acc?'':`<label class="btn" style="border:1.5px dashed var(--line);background:none">${S.iBusy?'Завантажую…':'+ Фото або PDF'}<input id="if" type="file" accept="image/*,application/pdf" multiple style="display:none"${S.iBusy?' disabled':''}></label>`}</div></div>
    <div><label>Контрагент<input data-v="supplier" autocomplete="off" value="${esc(d.supplier)}" placeholder="Почніть вводити назву"></label><div id="supbox">${supBox(d,false)}</div></div>
    <div class="grid2"><label>Сума, ₴<input data-v="amount"${acc?' disabled':''} type="number" inputmode="decimal" min="0" step="0.01" value="${esc(d.amount??'')}" style="font-size:20px;font-weight:600"></label><label>№ рахунку<input data-v="number" value="${esc(d.number)}" placeholder="Необов’язково"></label></div>
-   ${acc?'':`<label>Категорія<select data-v="category">${Object.entries(ICAT).map(([k,l])=>opt(k,l,d.category)).join('')}</select></label>
+   ${acc?'':`<label>За що платимо<select data-v="category">${[['Товари',IGOODS],['Послуги',ISERV]].map(([t,g])=>`<optgroup label="${t}">${Object.entries(g).map(([k,l])=>opt(k,l,d.category)).join('')}</optgroup>`).join('')}</select></label>
    <label>Для замовлення<select data-v="orderId">${opt('','Загальні витрати',d.orderId)}${orders.map(o=>opt(o.id,'№ '+o.number+' · '+cname(o.clientId),d.orderId)).join('')}</select></label>`}
-   <label>Що купуємо<input data-v="purpose" value="${esc(d.purpose)}" placeholder="Наприклад: коробки 760, 200 шт"></label>
+   <label>${ISERV[d.category]?'Яка послуга':'Що купуємо'}<input data-v="purpose" value="${esc(d.purpose)}" placeholder="${ISERV[d.category]?'Наприклад: доставка фанери':'Наприклад: коробки 760, 200 шт'}"></label>
    ${vInvLines(d)}
    <div id="msg"></div>
    <button class="btn p full" data-a="invSave" style="min-height:52px">${S.invoices&&S.invoices[d.id]?'Зберегти':'Надіслати на погодження'}</button>
@@ -1996,7 +2001,7 @@ function onField(e){
   if(el.dataset.fx!==undefined){const f=S.fix[el.dataset.fx];if(f)f[el.dataset.k]=v;return}
   if(el.dataset.il!==undefined){const l=S.idraft&&S.idraft.lines[+el.dataset.il];if(l){l[el.dataset.k]=v;if(el.dataset.k==='ref'&&e.type==='change')render()}return}
   if(el.dataset.r2!==undefined){const f=S.rcv[el.dataset.r2];if(f){if(el.dataset.k==='rv'){setRV(f,v);if(e.type==='change')render()}else f[el.dataset.k]=v}return}
-  if(el.dataset.v!==undefined&&S.idraft){const was=S.idraft[el.dataset.v];S.idraft[el.dataset.v]=v;if(el.dataset.v==='supplier'&&was!==v){const c=supExact(v);S.idraft.supplierId=c?c.id:'';supDraw(true)}return}
+  if(el.dataset.v!==undefined&&S.idraft){const was=S.idraft[el.dataset.v];S.idraft[el.dataset.v]=v;if(el.dataset.v==='supplier'&&was!==v){const c=supExact(v);S.idraft.supplierId=c?c.id:'';supDraw(true)}if(el.dataset.v==='category'&&was!==v){const y=window.scrollY;render();window.scrollTo(0,y)}return}
   if(el.id==='ph'){if(e.type==='change')recPhoto(el.files[0]);return}
   if(el.dataset.c!==undefined&&S.rec){if(el.dataset.c==='rv')setRV(S.rec,v);else if(el.dataset.c==='pair')[S.rec.orderId,S.rec.itemId]=v.split('|');else S.rec[el.dataset.c]=v;if(el.dataset.c==='qty'){S.rec.over=false;recLive()}if(e.type==='change'&&el.dataset.re){S.rec.msg='';render()}return}
   if(!d)return;
