@@ -831,6 +831,14 @@ async function mSave(){
   catch(er){fail(esc(errText(er)))}
 }
 const moneySeg=c=>`<div class="seg"><button data-a="go" data-v="money" class="${c==='money'?'on':''}">Рахунок і каса</button><button data-a="go" data-v="inv" class="${c==='inv'?'on':''}">На оплату</button><button data-a="go" data-v="docs" class="${c==='docs'?'on':''}">Документи</button></div>`;
+/* Витрати за місяць по статтях: оплачені рахунки постачальників і все, внесене «− Витрата». */
+function vExpenses(rows,lb){
+  const out=rows.filter(r=>r.kind==='out'),tot=out.reduce((s,r)=>s+(+r.amount||0),0),by={};
+  out.forEach(r=>{const x=r.src==='inv'&&S.invoices[r.id.slice(4)],k=x?ICAT[x.category]||'Рахунок постачальника':MOUT[r.category]||mLabel(r);(by[k]=by[k]||{sum:0,list:[]}).list.push({r,x});by[k].sum+=+r.amount||0});
+  return`<div class="sec"><div class="row" style="justify-content:space-between"><button class="x" data-a="monM" data-k="-1" aria-label="Попередній місяць">‹</button><h3>Витрати · ${esc(lb[0].toUpperCase()+lb.slice(1))}</h3><button class="x" data-a="monM" data-k="1" aria-label="Наступний місяць">›</button></div>
+  <div style="font-size:26px;font-weight:600;margin:8px 0">${money(tot)}</div>
+  ${Object.entries(by).sort((a,b)=>b[1].sum-a[1].sum).map(([k,v])=>{const on=S.ui['ex'+k];return`<div style="margin:8px 0"><div data-a="ui" data-k="ex${esc(k)}" role="button" aria-expanded="${!!on}" style="cursor:pointer;padding:4px 0"><div class="meta" style="color:var(--ink)"><span>${esc(k)} ${on?'▴':'▾'}</span><b>${money(v.sum)}</b></div><div class="bar" style="margin:4px 0 0"><i style="width:${tot?Math.round(v.sum/tot*100):0}%"></i></div></div>${on?v.list.map(({r,x})=>`<div ${la('ref',moneyLk(r))}><div><div>${esc(x?x.supplier||'—':r.note||k)}</div><div class="muted" style="font-size:13px">${fmtD(r.date)} · ${esc(WAL[r.wallet]||'')}${x&&x.purpose?' · '+esc(x.purpose):''}</div></div><b style="white-space:nowrap">${money(r.amount)}</b></div>`).join(''):''}</div>`}).join('')||'<p class="muted" style="margin:0">Витрат за місяць немає.</p>'}</div>`;
+}
 function vMoney(){
   const st=mset();
   if(!st.date||S.ui.mset)return moneySeg('money')+vMoneySettings(st);
@@ -848,6 +856,7 @@ function vMoney(){
    <p class="muted" style="font-size:12px;margin:8px 0 0">Нараховується з оплат клієнтів від дати залишків (${money(b.inc)}). Сплату вносьте витратою «Податки» з вибором статті.</p></div>`;
   const m=S.monM||today().slice(0,7),[y,mo]=m.split('-').map(Number),rows=ledger().filter(r=>r.date.slice(0,7)===m);
   const lb=new Date(y,mo-1,1).toLocaleDateString('uk-UA',{month:'long'})+' '+y,inS=rows.filter(r=>r.kind==='in').reduce((s,r)=>s+(+r.amount||0),0),outS=rows.filter(r=>r.kind==='out').reduce((s,r)=>s+(+r.amount||0),0);
+  h+=vExpenses(rows,lb);
   h+=`<div class="sec"><div class="row" style="justify-content:space-between"><button class="x" data-a="monM" data-k="-1" aria-label="Попередній місяць">‹</button><h3>Рух коштів · ${esc(lb[0].toUpperCase()+lb.slice(1))}</h3><button class="x" data-a="monM" data-k="1" aria-label="Наступний місяць">›</button></div>
   <div class="meta" style="margin:8px 0;color:var(--ink)"><span>Надійшло <b style="color:var(--grn)">${money(inS)}</b></span><span>Витрачено <b style="color:var(--red)">${money(outS)}</b></span></div>
   ${rows.length?rows.map(r=>{const bl=r.billId&&S.billing[r.billId],o=!bl&&r.orderId&&S.dv[r.orderId],rc=!bl&&!o&&r.clientId;const sign=r.kind==='in'?'+':r.kind==='out'?'−':'';return`<div ${la('ref',moneyLk(r))}><div><div>${esc(mLabel(r))}${bl?' · '+esc(billName(bl)+' ('+billNums(bl)+')'):o?' · замовлення № '+esc(o.number):rc?' · '+esc(cname(rc)):''}</div><div class="muted" style="font-size:13px">${fmtD(r.date)} · ${r.kind==='transfer'?'':esc(WAL[r.wallet]||'')}${r.note?' · '+esc(r.note):''}</div></div><div class="row" style="gap:4px;flex-wrap:nowrap"><b style="white-space:nowrap;color:${r.kind==='in'?'var(--grn)':r.kind==='out'?'var(--red)':'var(--ink)'}">${sign}${money(r.amount)}</b>${r.src==='m'?(u['md'+r.id]?`<button class="btn d" data-a="recDel" data-c="money" data-id="${esc(r.id)}">Видалити</button>`:`<button class="btn g" data-a="mEdit" data-id="${esc(r.id)}">Змінити</button><button class="x" data-a="ui" data-k="md${esc(r.id)}" aria-label="Видалити">×</button>`):''}</div></div>`}).join(''):'<p class="muted" style="margin:0">Руху за місяць немає.</p>'}
@@ -1728,20 +1737,7 @@ function vInv(){
   h+=`<div class="chips">${Object.entries(IFILT).map(([k,[l,f]])=>`<button class="chip${S.invF===k?' on':''}" data-a="invF" data-k="${k}">${l} · ${all.filter(f).length}</button>`).join('')}</div>`;
   const list=all.filter(IFILT[S.invF][1]);
   h+=list.length?list.map(invCard).join(''):`<div class="empty">${all.length?'У цьому фільтрі порожньо.':canSubmit()?'<p><b>Рахунків ще немає.</b></p><p>Надішліть боту PDF або фото рахунку з підписом «сума постачальник», або натисніть «+ Рахунок на оплату».</p>':'Рахунків до оплати немає.'}</div>`;
-  if(role()==='owner')h+=vExpenses(all);
   return h;
-}
-function vExpenses(all){
-  const m=S.expM||today().slice(0,7),[y,mo]=m.split('-').map(Number);
-  const paid=all.filter(x=>['paid','received'].includes(x.status)&&String(x.paidDate||'').slice(0,7)===m);
-  const tot=paid.reduce((s,x)=>s+(+x.amount||0),0);
-  const by={};paid.forEach(x=>{by[x.category]=(by[x.category]||0)+(+x.amount||0)});
-  const lb=new Date(y,mo-1,1).toLocaleDateString('uk-UA',{month:'long'})+' '+y;
-  return`<div class="sec" style="margin-top:16px"><div class="row" style="justify-content:space-between"><button class="x" data-a="expM" data-k="-1" aria-label="Попередній місяць">‹</button><h3>Витрати · ${esc(lb[0].toUpperCase()+lb.slice(1))}</h3><button class="x" data-a="expM" data-k="1" aria-label="Наступний місяць">›</button></div>
-  <div style="font-size:26px;font-weight:600;margin:8px 0">${money(tot)}</div>
-  ${Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div style="margin:8px 0"><div class="meta" style="color:var(--ink)"><span>${esc(ICAT[k]||k)}</span><b>${money(v)}</b></div><div class="bar" style="margin:4px 0 0"><i style="width:${tot?Math.round(v/tot*100):0}%"></i></div></div>`).join('')||'<p class="muted" style="margin:0">Оплачених рахунків за місяць немає.</p>'}
-  ${paid.length?`<details class="line"><summary>Оплачені рахунки · ${paid.length}</summary>${paid.sort((a,b)=>a.paidDate<b.paidDate?1:-1).map(x=>`<div ${la('ref',lk('inv',x.id))}><div><div>${esc(x.supplier||'—')}</div><div class="muted" style="font-size:13px">${fmtD(x.paidDate)} · ${esc(ICAT[x.category]||'')}</div></div><b>${money(x.amount)}</b></div>`).join('')}</details>`:''}
-  <p class="muted" style="font-size:12px;margin:10px 0 0">Витрата враховується за датою оплати. Залишок коштів з’явиться, коли додамо надходження від клієнтів.</p></div>`;
 }
 function invNew(){return{id:uid(),supplier:'',supplierId:'',amount:'',purpose:'',category:'materials',orderId:'',number:'',files:[],lines:[]}}
 function vInvLines(d){
@@ -1934,7 +1930,6 @@ M.addEventListener('click',async e=>{
     case'invF':S.invF=k.k;render();break;
     case'invAct':a.disabled=true;await invAct(k.id,k.act);break;
     case'invFileDel':S.idraft.files.splice(+k.n,1);render();break;
-    case'expM':{const m=S.expM||today().slice(0,7),[y,mo]=m.split('-').map(Number);S.expM=ds(new Date(y,mo-1+(+k.k),1)).slice(0,7);render();break}
     case'new':S.draft=newOrder();S.orig='[]';S.view='edit';render();window.scrollTo(0,0);break;
     case'flt':S.filter=k.k;render();break;
     case'open':await goLink('ord',k.id);break;
