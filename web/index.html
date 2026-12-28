@@ -44,7 +44,7 @@ nav button.on{background:var(--bg2);color:var(--ink);font-weight:600}
 .chip.on{background:var(--accbg);color:var(--ink);border-color:var(--acc);font-weight:500}
 .st{display:inline-block;font-size:12px;font-weight:600;border-radius:99px;padding:2px 9px;white-space:nowrap}
 .s0,.r0{background:var(--bg2);color:var(--mute)}.s1,.r1{background:var(--accbg);color:var(--acc)}.s2,.r2{background:var(--ambbg);color:var(--amb)}.s3,.r3{background:var(--ambbg);color:var(--amb)}.s4,.r4{background:var(--grnbg);color:var(--grn)}.s5{background:var(--bg2);color:var(--ink)}.s6,.r6{background:var(--redbg);color:var(--red)}
-.card{border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px;background:var(--bg);cursor:pointer;display:block;width:100%;text-align:left}
+.st.done{background:var(--grn);color:var(--bg)}.card.done,.hero.done{background:var(--grnbg)!important;border-color:var(--grn)!important}.hero.done{box-shadow:0 0 0 100vmax var(--grnbg)}.card{border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px;background:var(--bg);cursor:pointer;display:block;width:100%;text-align:left}
 .card .top{display:flex;justify-content:space-between;gap:8px;align-items:start}
 .card .top>div:last-child{flex:none}.card b{font-size:17px;font-weight:500}
 .bar{height:8px;border-radius:4px;background:var(--track);overflow:hidden;margin:10px 0 6px}.bar i{display:block;height:100%;background:var(--acc)}
@@ -97,7 +97,7 @@ details summary{cursor:pointer;font-weight:500;font-size:15px;min-height:32px}
 .mon{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;width:100%;border:0;background:var(--bg2);border-radius:14px;padding:12px 16px;text-align:left;cursor:pointer;margin-bottom:12px}
 .mon small{display:block;font-size:13px;color:var(--mute)}.mon b{font-weight:500;font-size:19px;white-space:nowrap}
 .stg{padding:14px 0;border-bottom:1px solid var(--line)}.stg:first-child{padding-top:0}.stg .bar{margin:10px 0 8px}
-.stg .h{display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:12px;align-items:center}.stg .h b{font-weight:500}.stg strong{font-weight:500;font-size:20px}.stg p{margin:0;font-size:14px;color:var(--mute)}
+.stg .h{display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:12px;align-items:center}.stg{cursor:pointer}.stg .stgt{border:0;background:none;padding:0;min-height:28px;font:inherit;font-weight:500;color:inherit;cursor:pointer}.stg .stgt i{font-style:normal;color:var(--acc)}.stgh{margin-top:8px;cursor:default}.stg strong{font-weight:500;font-size:20px}.stg p{margin:0;font-size:14px;color:var(--mute)}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;padding:4px;border-radius:16px;background:var(--bg2);margin-bottom:12px}
 .seg button{border:0;height:46px;padding:0;border-radius:12px;background:none;color:var(--mute);font-size:14px;font-weight:500;cursor:pointer}.seg button.on{background:var(--bg);color:var(--ink)}
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:14px}.tiles.one{grid-template-columns:minmax(0,1fr)}
@@ -134,7 +134,7 @@ const fmtDW=s=>s?WD[pd(s).getDay()]+', '+fmtD(s):'—';
 const money=n=>Math.round(n||0).toLocaleString('uk-UA')+' ₴';
 const num=n=>(+n||0).toLocaleString('uk-UA');
 const WD=['Нд','Пн','Вт','Ср','Чт','Пт','Сб'];
-const ST={draft:['Чернетка','s0'],accepted:['Прийнято','s1'],inwork:['У роботі','s2'],shipping:['Відвантажується','s3'],shipped:['Відвантажено','s4'],closed:['Закрито','s5'],cancelled:['Скасовано','s6']};
+const ST={draft:['Чернетка','s0'],accepted:['Прийнято','s1'],inwork:['У роботі','s2'],shipping:['Відвантажується','s3'],shipped:['✓ Виконано','done'],closed:['Закрито','s5'],cancelled:['Скасовано','s6']};
 const TYPES={product:'Продукція',service:'Послуга порізки',tolling:'Порізка з матеріалу клієнта'};
 const ROUTES={own:'Власна порізка',bought:'Покупна коробка',sub:'Субпідряд'};
 const ACTIVE=['accepted','inwork','shipping','shipped'];
@@ -295,7 +295,7 @@ function render(){
 }
 
 /* ---------- list ---------- */
-const FILTERS={active:['Активні',o=>ACTIVE.includes(o.status)],draft:['Чернетки',o=>o.status==='draft'],closed:['Закриті',o=>o.status==='closed'],cancelled:['Скасовані',o=>o.status==='cancelled'],all:['Усі',()=>true]};
+const FILTERS={active:['Активні',o=>ACTIVE.includes(o.status)],draft:['Чернетки',o=>o.status==='draft'],closed:['Виконані',o=>o.status==='shipped'||o.status==='closed'],cancelled:['Скасовані',o=>o.status==='cancelled'],all:['Усі',()=>true]};
 function vList(){
   const all=Object.values(S.dv);
   const list=all.filter(FILTERS[S.filter][1]).sort((a,b)=>{const na=totals(a).next?.date||'9',nb=totals(b).next?.date||'9';return na<nb?-1:na>nb?1:(b.createdAt||0)-(a.createdAt||0)});
@@ -306,7 +306,7 @@ function vList(){
   if(!list.length)return h+`<div class="empty">У цьому фільтрі порожньо.</div>`;
   return h+list.map(o=>{
     const t=totals(o),[sl,sc]=ST[o.status]||ST.draft;
-    return`<button class="card" data-a="open" data-id="${esc(o.id)}" data-s="${esc((o.number+' '+cname(o.clientId)).toLowerCase())}">
+    return`<button class="card${o.status==='shipped'?' done':''}" data-a="open" data-id="${esc(o.id)}" data-s="${esc((o.number+' '+cname(o.clientId)).toLowerCase())}">
       <div class="top"><div><b>№ ${esc(o.number)}</b><div class="muted" style="font-size:14px">${esc(cname(o.clientId))}</div></div><div style="text-align:right"><span class="st ${sc}">${sl}</span>${t.overdue?'<div><span class="st s6" style="margin-top:4px">Прострочено</span></div>':''}</div></div>
       <div style="margin:12px 0 8px">${strip(o,t)}</div>
       <div class="meta"><span>${esc(nextStep(o,t))}</span><span>${num(t.shipped)} з ${num(t.qty)} шт</span></div>
@@ -319,7 +319,7 @@ function vOrder(){
   const o=S.dv[S.id];if(!o)return`<div class="empty">Замовлення не знайдено. <button class="btn g" data-a="go" data-v="list">До списку</button></div>`;
   const t=totals(o),[sl,sc]=ST[o.status]||ST.draft,u=S.ui,d=dist(o);
   const bad=d.filter(x=>x.got!==x.need);
-  let h=`<div class="hero" style="gap:2px"><button class="btn g" data-a="go" data-v="list" style="padding-left:0;align-self:flex-start;color:var(--ink);font-weight:400;min-height:40px">‹ Усі замовлення</button>
+  let h=`<div class="hero${o.status==='shipped'?' done':''}" style="gap:2px"><button class="btn g" data-a="go" data-v="list" style="padding-left:0;align-self:flex-start;color:var(--ink);font-weight:400;min-height:40px">‹ Усі замовлення</button>
   <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2 style="font-size:21px"><button class="btn g" data-a="cOpen" data-id="${esc(o.clientId)}" style="padding:0;font-size:inherit;text-align:left">${esc(cname(o.clientId))} ›</button></h2><span class="st ${sc}">${sl}</span></div>
   <div class="muted" style="font-size:14px">${esc([(o.items||[]).map(i=>pname(i.productId)+', '+num(i.qty)+' шт').join('; '),o.dueDate?'до '+fmtD(o.dueDate):'',o.type&&o.type!=='product'?TYPES[o.type]:''].filter(Boolean).join(' · '))}</div></div>
   ${t.overdue?'<div class="banner bad">Є прострочені відвантаження.</div>':''}
@@ -461,7 +461,7 @@ async function save(){
 
 /* ---------- record ---------- */
 function recInit(t,orderId){
-  S.rec={t:t||'ship',mode:orderId?'pick':'auto',productId:'',orderId:orderId||'',itemId:'',qty:'',date:today(),ttn:'',note:'',photo:'',photoType:'',busy:false,msg:''};
+  S.rec={t:t||'make',mode:orderId?'pick':'auto',productId:'',orderId:orderId||'',itemId:'',qty:'',date:today(),ttn:'',note:'',photo:'',photoType:'',busy:false,msg:''};
 }
 const RT={make:'Зібрали',ship:'Відвантажили',in:'Прийшло'};
 /* Виготовлення без вибору замовлення: черга за найближчою датою відвантаження. */
@@ -621,7 +621,7 @@ function vKits(){
   const own=role()==='owner';
   return`<div class="sec" style="margin-top:16px"><h3>Комплекти деталей на складі</h3><div class="scroll"><table class="tl"><tr class="muted" style="font-size:12px"><td>Виріб</td><td class="n">Залишок</td><td class="n">Треба під замовлення</td><td class="n">Докупити</td>${own?'<td class="n">Ціна</td>':''}</tr>
   ${ids.map(id=>{const x=k[id],st=x.in-x.used,buy=Math.max(0,x.need-st);return`<tr><td>${esc(pname(id))}</td><td class="n"><b style="${st<0?'color:var(--red)':''}">${num(st)}</b></td><td class="n">${num(x.need)}</td><td class="n">${buy?`<span class="st r6">${num(buy)}</span>`:'<span class="st r4">вистачає</span>'}</td>${own?`<td class="n">${kitPrice(x)?money(kitPrice(x)):'—'}</td>`:''}</tr>`}).join('')}</table></div>
-  <p class="muted" style="font-size:12px;margin:8px 0 0">Кожен запис «Виготовлено» списує 1 комплект на 1 виріб. Прихід — з рахунку («Товар отримано») або тут, «Прихід».${own?' Ціна — середня за рахунками, до яких прив’язано прихід.':''}</p></div>`;
+  <p class="muted" style="font-size:12px;margin:8px 0 0">Кожен запис «Виготовлено» списує 1 комплект на 1 виріб. Прихід — з рахунку («Товар отримано») або через «Внести запис» → «Прийшло».${own?' Ціна — середня за рахунками, до яких прив’язано прихід.':''}</p></div>`;
 }
 function invChoices(cur){const l=Object.values(S.invoices||{}).filter(x=>x.status!=='rejected'&&!isService(x)).sort((a,b)=>(goodsOf(a)==='full')-(goodsOf(b)==='full')||(b.createdAt||0)-(a.createdAt||0)),top=l.slice(0,40);if(cur&&!top.some(x=>x.id===cur)&&S.invoices[cur])top.push(S.invoices[cur]);return top}
 const invOpts=cur=>opt('','Без рахунку',cur||'')+invChoices(cur).map(x=>opt(x.id,[x.supplier||'—',+x.amount>0?money(x.amount):'',fmtTs(x.createdAt),goodsOf(x)==='full'?'отримано':['new','sent'].includes(x.status)?'не оплачено':''].filter(Boolean).join(' · '),cur||'')).join('');
@@ -1028,16 +1028,30 @@ function nextStep(o,t){
   if(k.on&&left>0&&have<=0)return'Далі: докупити '+num(left)+' компл.'+when;
   return r?'Далі: зібрати '+num(Math.max(1,rest-Math.max(0,ready)))+' шт'+when:'Графіку немає';
 }
+/* Рух по кожному блоку замовлення: дата і кількість. */
+function stageHistory(o){
+  const byDate=l=>[...l].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.createdAt||0)-(b.createdAt||0));
+  const line=(date,sub,val,l='',extra='')=>`<div ${la('ref',l)}><div><div>${fmtD(date)}</div>${sub?`<div class="muted" style="font-size:13px">${esc(sub)}</div>`:''}${extra}</div><b style="white-space:nowrap">${val}</b></div>`;
+  const rec=(l,extra)=>byDate(l).map(x=>line(x.date,[(o.items||[]).length>1?iname(o,x.itemId):'',x.authorName,x.note].filter(Boolean).join(' · '),num(x.qty)+' шт','',extra?extra(x):'')).join('');
+  return{
+    make:{k:'make',list:()=>rec(o.pr)},
+    ship:{k:'ship',list:()=>rec(o.sh,x=>ttnBtn(x.id))},
+    pay:{k:'pay',list:()=>byDate(clientPays().filter(m=>payShare(m,o.id)>0)).map(m=>line(m.date,[WAL[m.wallet],m.note].filter(Boolean).join(' · '),money(payShare(m,o.id)))).join('')},
+    kits:{k:'kits',list:()=>{const ids=(o.items||[]).map(i=>i.productId),l=byDate(Object.values(S.receipts||{}).filter(r=>ids.includes(r.productId)));
+      return l.length?'<p>Прихід комплектів цих виробів. Вони спільні для всіх замовлень.</p>'+l.map(r=>line(r.date,[ids.length>1?pname(r.productId):'',r.supplier].filter(Boolean).join(' · '),qtyF(r.qty)+' компл.',lk('inv',r.invoiceId))).join(''):''}}
+  };
+}
 function vStages(o,t){
   const k=kitPlan(),ready=o.made-o.shippedTot,own=role()==='owner',can=canRec(o);
   const due=(o.schedule||[]).filter(r=>r.date<=today()).reduce((s,r)=>s+Math.max(0,(+r.qty||0)-(+r.shipped||0)),0);
-  const row=(n,v,of,w,note,btn)=>`<div class="stg"><div class="h"><div><b>${n}</b><div class="muted" style="font-size:14px"><strong style="color:var(--ink)">${v}</strong> ${of}</div></div>${btn||'<span></span>'}</div><div class="bar"><i style="width:${w}%"></i></div><p>${note}</p></div>`;
+  const row=(n,v,of,w,note,btn,h)=>{const op=S.ui['stg'+h.k];return`<div class="stg" data-a="stg" data-k="${h.k}"><div class="h"><div><button type="button" class="stgt" data-a="stg" data-k="${h.k}" aria-expanded="${!!op}">${n} <i>${op?'▴':'▾'}</i></button><div class="muted" style="font-size:14px"><strong style="color:var(--ink)">${v}</strong> ${of}</div></div>${btn||'<span></span>'}</div><div class="bar"><i style="width:${w}%"></i></div><p>${note}</p>${op?`<div class="stgh" data-a="noop">${h.list()||'<p>Записів ще немає.</p>'}</div>`:''}</div>`};
+  const hist=stageHistory(o);
   const add=(tp,l)=>can?`<button class="btn" data-a="recGo" data-t="${tp}" data-id="${esc(o.id)}">${l}</button>`:'';
   let h='<div class="blk">';
-  if(k.on&&can){const v=k.by[o.id]||0;h+=row('Комплекти',num(v),'з '+num(t.qty),pct(v,t.qty),v>=t.qty?'Усі комплекти на місці':'Бракує '+num(t.qty-v)+' компл.',v<t.qty?'<button class="btn" data-a="stIn">Прихід</button>':'')}
-  h+=row('Зібрано',num(o.made),'з '+num(t.qty),pct(o.made,t.qty),o.made>=t.qty?'Усе зібрано':'Лишилось зібрати '+num(t.qty-o.made),o.made<t.qty?add('make','Додати'):'');
-  h+=row('Відвантажено',num(o.shippedTot),'з '+num(t.qty),pct(o.shippedTot,t.qty),o.shippedTot>=t.qty?'Усе відвантажено':(ready<0?'<span style="color:var(--red)">Відвантажено більше, ніж записано зібраним</span>':'Готових на складі '+num(ready))+(due?', за графіком на сьогодні '+num(due):t.next?', наступне '+fmtD(t.next.date):''),o.shippedTot<t.qty?add('ship','Додати'):'');
-  if(own){const p=orderPay(o),ub=p.shippedSum-p.billed;h+=row('Оплачено',money(p.paid),'з '+money(t.sum),pct(p.paid,t.sum),[p.debt>.5?'Борг '+money(p.debt):'',ub>.5?(p.debt>.5?'без':'Без')+' рахунку клієнту '+money(ub):''].filter(Boolean).join(', ')||'Боргу немає',p.paid<t.sum?`<button class="btn" data-a="oPay" data-id="${esc(o.id)}" data-n="${Math.max(0,Math.round(p.debt))}">Внести</button>`:'')}
+  if(k.on&&can&&o.status!=='shipped'){const v=k.by[o.id]||0;h+=row('Комплекти',num(v),'з '+num(t.qty),pct(v,t.qty),v>=t.qty?'Усі комплекти на місці':'Бракує '+num(t.qty-v)+' компл.',v<t.qty?'<button class="btn" data-a="stIn">Прийшли</button>':'',hist.kits)}
+  h+=row('Зібрано',num(o.made),'з '+num(t.qty),pct(o.made,t.qty),o.made>=t.qty?'Усе зібрано':'Лишилось зібрати '+num(t.qty-o.made),o.made<t.qty?add('make','Додати'):'',hist.make);
+  h+=row('Відвантажено',num(o.shippedTot),'з '+num(t.qty),pct(o.shippedTot,t.qty),o.shippedTot>=t.qty?'Усе відвантажено':(ready<0?'<span style="color:var(--red)">Відвантажено більше, ніж записано зібраним</span>':'Готових на складі '+num(ready))+(due?', за графіком на сьогодні '+num(due):t.next?', наступне '+fmtD(t.next.date):''),o.shippedTot<t.qty?add('ship','Додати'):'',hist.ship);
+  if(own){const p=orderPay(o),ub=p.shippedSum-p.billed;h+=row('Оплачено',money(p.paid),'з '+money(t.sum),pct(p.paid,t.sum),[p.debt>.5?'Борг '+money(p.debt):'',ub>.5?(p.debt>.5?'без':'Без')+' рахунку клієнту '+money(ub):''].filter(Boolean).join(', ')||'Боргу немає',p.paid<t.sum?`<button class="btn" data-a="oPay" data-id="${esc(o.id)}" data-n="${Math.max(0,Math.round(p.debt))}">Внести</button>`:'',hist.pay)}
   return h+'</div>';
 }
 /* ---------- home ---------- */
@@ -1506,8 +1520,13 @@ function vStock(){
   const qty=id=>+((S.stock[id]||{}).qty||0),val=ids.reduce((s,id)=>s+Math.max(0,qty(id))*(matPrice(id)||0),0);
   let h='';
   if(S.sdraft)h+=vStockForm();else if(S.matd)h+=vMatForm();
-  else h+=`<div class="row" style="margin-bottom:12px"><button class="btn p" data-a="stIn" style="flex:1 1 100%">+ Прихід</button><button class="btn" data-a="stNew" data-k="count" style="flex:1 1 auto">Інвентаризація</button><button class="btn" data-a="stNew" data-k="scrap" style="flex:1 1 auto">Брак, списання</button></div>`;
-  if(own()&&ids.length)h+=`<div class="kpi" style="margin-top:0"><div><small>Матеріалів на складі на суму</small><strong>${money(val)}</strong></div><div><small>Позицій докупити</small><strong>${ids.filter(id=>(n[id]||0)>qty(id)).length}</strong></div></div>`;
+  else h+=`<div class="row" style="margin-bottom:12px"><button class="btn p" data-a="go" data-v="rec" style="flex:1 1 100%">+ Внести запис</button><button class="btn" data-a="stNew" data-k="count" style="flex:1 1 auto">Інвентаризація</button><button class="btn" data-a="stNew" data-k="scrap" style="flex:1 1 auto">Брак, списання</button></div>`;
+  if(own()&&ids.length)h+=`<div class="kpi" style="margin-top:0"><div data-a="ui" data-k="mval" style="cursor:pointer"><small>Матеріалів на складі на суму ${S.ui.mval?'▴':'▾'}</small><strong>${money(val)}</strong></div><div><small>Позицій докупити</small><strong>${ids.filter(id=>(n[id]||0)>qty(id)).length}</strong></div></div>`;
+  if(own()&&S.ui.mval&&ids.length){
+    const have=ids.filter(id=>qty(id)>0),priced=have.filter(id=>matPrice(id)>0).sort((a,b)=>qty(b)*matPrice(b)-qty(a)*matPrice(a)),free=have.filter(id=>!(matPrice(id)>0));
+    h+=`<div class="sec"><h3>З чого складається сума</h3>${priced.map(id=>`<div ${la('ref',lk('mat',id))}><div><div>${esc(matName(id))}</div><div class="muted" style="font-size:13px">${qtyF(qty(id))} ${esc(matUnit(id))} × ${price2(matPrice(id))}</div></div><b style="white-space:nowrap">${money(qty(id)*matPrice(id))}</b></div>`).join('')||'<p class="muted" style="margin:0">Залишків із відомою ціною немає.</p>'}
+    <p class="muted" style="font-size:12px;margin:8px 0 0">Залишок × остання ціна закупівлі (до першого приходу — стартова). Мінусові залишки не враховуються.${free.length?' Без ціни, тому не в сумі: '+free.map(id=>esc(matName(id))).join(', ')+'.':''}</p></div>`;
+  }
   if(!S.sdraft&&!S.matd)h+=vProducts();
   if(own())h+='<button class="btn full" data-a="go" data-v="cards" style="margin-bottom:12px">Техкарти і собівартість</button>';
   h+=`<div class="sec"><div class="row" style="justify-content:space-between"><h3>Матеріали · ${ids.length}</h3>${own()?'<button class="btn g" data-a="matNew" style="padding-right:0">+ Матеріал</button>':''}</div>
@@ -1920,6 +1939,8 @@ M.addEventListener('click',async e=>{
     case'flt':S.filter=k.k;render();break;
     case'open':await goLink('ord',k.id);break;
     case'link':await goLink(k.t,k.id);break;
+    case'stg':{S.ui['stg'+k.k]=!S.ui['stg'+k.k];const y=window.scrollY;render();window.scrollTo(0,y);break}
+    case'noop':break;
     case'back':goBack();break;
     case'go':S.hist=[];Object.assign(S,{mdraft:null,bdraft:null,msd:null,sdraft:null,matd:null,refEdit:null,view:k.v});if(k.v==='rec')recInit(k.t);render();window.scrollTo(0,0);break;
     case'oPay':S.id=k.id;S.view='order';S.ui={};S.mdraft=null;S.bdraft=null;if(k.t==='bill')S.bdraft=newBill(S.orders[k.id].clientId,k.id,k.id);else S.mdraft=payDraft(k.id,k.id);render();{const b=$('#bill');if(b)b.scrollIntoView({block:'start'})}break;
