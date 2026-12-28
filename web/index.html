@@ -2109,7 +2109,21 @@ async function start(){
   }
 }
 if(TG){try{TG.ready();TG.expand();const th=()=>{document.documentElement.dataset.theme=TG.colorScheme==='dark'?'dark':'light'};th();TG.onEvent&&TG.onEvent('themeChanged',th)}catch(er){}}
+/* Оновлення без ручного закриття: якщо на сервері вже інша версія, перезавантажуємось (коли нічого не заповнюють). */
+const VER='__VER__';
+const busyNow=()=>!!(overlay()||FORMS[S.view]||(S.view==='rec'&&S.rec&&(S.rec.qty||S.rec.busy))||Object.keys(S.fix||{}).length||/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement&&document.activeElement.tagName));
+async function checkVer(){
+  if(VER.startsWith('__')||document.visibilityState!=='visible')return;
+  try{
+    const r=await fetch('version.txt?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;
+    const v=(await r.text()).trim(),q=new URLSearchParams(location.search);
+    if(!/^[0-9a-f]{40}$/.test(v)||v===VER||q.get('v')===v||busyNow())return;
+    q.set('v',v);location.replace(location.pathname+'?'+q+location.hash);
+  }catch(e){}
+}
 start();
+checkVer();setInterval(checkVer,60000);document.addEventListener('visibilitychange',checkVer);
+if(TG&&TG.onEvent)try{TG.onEvent('activated',checkVer)}catch(e){}
 async function sync(){if(S.auth!=='ok'||document.visibilityState!=='visible')return;try{await loadAll();refresh()}catch(er){}}
 setInterval(sync,60000);document.addEventListener('visibilitychange',sync);
 }

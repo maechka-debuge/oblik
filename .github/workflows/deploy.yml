@@ -76,6 +76,8 @@ jobs:
         run: |
           R=$(printf '%s' "$REF" | tr -d ' \r\n\t' | sed -E 's#^https?://##; s#^(supabase\.com/dashboard/project/)##; s#[./].*$##')
           echo "window.OBLIK_API='https://$R.supabase.co/functions/v1/api';" > web/config.js
+          sed -i "s/const VER='__VER__'/const VER='$GITHUB_SHA'/" web/index.html
+          echo "$GITHUB_SHA" > web/version.txt
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
