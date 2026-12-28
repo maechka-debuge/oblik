@@ -281,8 +281,37 @@ function backBar(){
   if(!b){b=document.createElement('button');b.className='btn g';b.style.paddingLeft='0';M.prepend(b)}
   b.dataset.a='back';b.textContent='← Назад';
 }
+/* Системна кнопка «Назад» телефону (Telegram BackButton): памʼятаємо пройдені екрани. */
+const FORMS={edit:'cancelEdit',invEdit:'invBack',clientEdit:'cCancel',cardEdit:'cardCancel'};
+function navTrack(){
+  if(S.auth!=='ok')return;
+  const cur={view:S.view,id:S.view==='order'?S.id:null,cid:S.view==='client'?S.cid:null},key=x=>x.view+'|'+x.id+'|'+x.cid,L=S.last,N=S.nav||(S.nav=[]);
+  if(L&&key(L)!==key(cur)&&!FORMS[L.view]&&!FORMS[cur.view]){
+    if(N.length&&key(N.at(-1))===key(cur))N.pop();
+    else{N.push(L);if(N.length>30)N.shift()}
+  }
+  if(!FORMS[cur.view])S.last={...cur,matOpen:S.matOpen,invOpen:S.invOpen,invF:S.invF,y:L&&key(L)===key(cur)?window.scrollY:0};
+}
+window.addEventListener('scroll',()=>{if(S.last&&S.last.view===S.view)S.last.y=window.scrollY},{passive:true});
+const overlay=()=>!!(sheet||S.mdraft||S.bdraft||S.sdraft||S.matd||S.refEdit||S.cimp||S.msd||S.ui.mset);
+function sysBack(){
+  if(sheet)return closeSheet();
+  if(overlay()){Object.assign(S,{mdraft:null,bdraft:null,sdraft:null,matd:null,refEdit:null,cimp:null,msd:null});S.ui={};return render()}
+  if(FORMS[S.view]){const a=$('#main [data-a="'+FORMS[S.view]+'"]');if(a)return a.click()}
+  const h=(S.hist||[]).at(-1);if(h&&h.to===S.view)return goBack();
+  const N=S.nav||[];let x;
+  while((x=N.pop())){if(x.view==='order'&&!S.orders[x.id])continue;if(x.view==='client'&&!S.clients[x.cid])continue;break}
+  if(!x)x={view:tabs()[0],y:0};
+  Object.assign(S,{view:x.view,id:x.id||S.id,cid:x.cid||S.cid,matOpen:x.matOpen,invOpen:x.invOpen,invF:x.invF||S.invF,ui:{},hist:[],last:null});
+  render();window.scrollTo(0,x.y||0);
+}
+function backButton(){
+  const b=TG&&TG.BackButton;if(!b||!TG.initData)return;
+  try{if(S.auth==='ok'&&(overlay()||FORMS[S.view]||(S.nav||[]).length||S.view!==tabs()[0]))b.show();else b.hide()}catch(e){}
+}
 function render(){
   const T=tabs();if(S.auth==='ok'&&T.length&&!T.includes(top())&&!extraViews().includes(S.view))S.view=T[0];
+  navTrack();
   const nav=$('#nav');nav.style.setProperty('--n',T.length||1);nav.style.display=S.auth==='ok'&&T.length>1?'':'none';
   nav.innerHTML=T.map(v=>`<button data-v="${v}" class="${v===top()?'on':''}"${v===top()?' aria-current="page"':''}>${NAV[v][0]}</button>`).join('');document.body.dataset.v=S.auth==='ok'?S.view:'';
   if(S.auth!=='ok'){$('#ttl').textContent='Облік';$('#main').innerHTML=gate();return}
@@ -291,7 +320,7 @@ function render(){
   S.dv=Object.fromEntries(Object.values(S.orders).map(o=>[o.id,derive(o)]));S.ka=null;
   const loading=!Object.values(S.ready).every(Boolean);
   $('#main').innerHTML=banner()+(loading&&S.view!=='edit'?'<p class="muted">Завантаження…</p>':({home:vHome,stock:vStock,cards:vCards,cardEdit:vCardEdit,client:vClient,clientEdit:vClientEdit,list:vList,order:vOrder,edit:vEdit,rec:vRec,an:vAn,money:vMoney,inv:vInv,docs:vDocs,invEdit:vInvEdit,cal:vCal,refs:vRefs})[S.view]());
-  backBar();
+  backBar();backButton();
 }
 
 /* ---------- list ---------- */
@@ -2058,6 +2087,7 @@ new MutationObserver(pickers).observe(M,{childList:true,subtree:true});
 
 const TG=window.Telegram&&Telegram.WebApp;
 async function start(){
+  if(TG&&TG.BackButton)try{TG.BackButton.onClick(sysBack)}catch(e){}
   S.auth='checking';render();
   try{
     if(TG&&TG.initData){AUTH='tma '+TG.initData}
