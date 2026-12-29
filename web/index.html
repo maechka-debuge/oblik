@@ -841,7 +841,8 @@ function vMoneyForm(){
   const d=S.mdraft,orders=Object.values(S.dv).filter(o=>!['draft','cancelled'].includes(o.status));
   const cats=d.kind==='in'?MIN:MOUT;
   return`<div class="sec stack" style="border-color:var(--acc)"><h3>${d.kind==='in'?'Надходження':d.kind==='out'?'Витрата':'Переказ між рахунком і касою'}${S.money&&S.money[d.id]?' · виправлення':''}</h3>
-   <div class="grid2"><label>Сума, ₴<input data-m="amount" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(d.amount)}" style="font-size:20px;font-weight:600"></label><label>Дата<input data-m="date" type="date" value="${esc(d.date)}"></label></div>
+   <div class="grid2"><label>Сума, ₴<input data-m="amount" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(d.amount)}" style="font-size:20px;font-weight:600"></label><label>Дата<input data-m="date" data-mre="1" type="date" value="${esc(d.date)}"></label></div>
+   ${beforeStart(d.date)?`<div class="chk bad">Дата раніша за стартові залишки (${fmtD(mset().date)}): ця сума не змінить рахунок і касу.</div>`:''}
    ${d.kind==='transfer'?`<label>Напрям<select data-m="wallet">${opt('bank','З рахунку в касу',d.wallet)}${opt('cash','З каси на рахунок',d.wallet)}</select></label>`:`<div class="grid2"><label>${d.kind==='in'?'Куди':'Звідки'}<select data-m="wallet">${Object.entries(WAL).map(([k,l])=>opt(k,l,d.wallet)).join('')}</select></label><label>Стаття<select data-m="category" data-mre="1">${Object.entries(cats).map(([k,l])=>opt(k,l,d.category)).join('')}</select></label></div>`}
    ${d.kind==='out'&&d.category==='tax'?`<label>Який податок<select data-m="taxId">${mset().taxes.map(t=>opt(t.id,t.name+' · '+t.rate+'%',d.taxId||mset().taxes[0].id)).join('')}</select></label>`:''}
    ${d.kind==='in'&&d.category==='client'?`<label>За яким рахунком<select data-m="billId" data-mre="1">${billOpts(d)}</select></label>`:''}
@@ -909,6 +910,9 @@ async function msSave(){
   try{await put('settings',{id:'money',bank:+d.bank||0,cash:+d.cash||0,date:d.date,taxes:d.taxes.filter(t=>String(t.name||'').trim()||+t.rate).map(t=>({id:t.id||uid(),name:String(t.name||'').trim(),rate:+t.rate||0,comment:String(t.comment||'').trim()}))});S.settings={...S.settings,money:S.settings.money};S.msd=null;S.ui={};toast('Збережено');render()}
   catch(er){$('#msmsg').innerHTML=`<div class="chk bad">${esc(errText(er))}</div>`}
 }
+const beforeStart=d=>!!(d&&mset().date&&d<mset().date);
+/* Форма може відкритись нижче краю екрана: підводимо її на видне місце. */
+const toForm=()=>{const b=$('#main [data-a="bSave"],#main [data-a="mSave"]');if(b)b.closest('.stack').scrollIntoView({block:'start'})};
 const moneyFormAt=ctx=>S.mdraft&&S.mdraft.ctx===ctx?vMoneyForm():'';
 function billRow(b,ctx){
   const paid=billPaid(b.id),left=(+b.amount||0)-paid,L=billLines(b),u=S.ui,id=esc(b.id);
@@ -949,7 +953,7 @@ function vOrderBilling(o){
   return`<div class="sec" id="bill"><h3>Розрахунки з клієнтом <span class="muted" style="font-weight:400;font-size:12px">· бачите лише ви</span></h3>
   <div class="kpi" style="margin-top:0"><div><small>Відвантажено на суму</small><strong>${money(p.shippedSum)}</strong></div><div><small>Виставлено</small><strong>${money(p.billed)}</strong></div><div><small>Оплачено</small><strong>${money(p.paid)}</strong></div><div><small>Борг клієнта</small><strong style="${p.debt>0?'color:var(--red)':''}">${money(p.debt)}</strong></div></div>
   ${bills.map(b=>billRow(b,o.id)).join('')}
-  ${pays.map(m=>{const bl=m.billId&&S.billing[m.billId],v=payShare(m,o.id),part=v<(+m.amount||0)-.5;return`<div class="ref"><div><div style="color:var(--grn)">Оплата${bl?' · '+esc(billName(bl)):m.clientId?' від клієнта':' без рахунку'}</div><div class="muted" style="font-size:13px">${fmtD(m.date)} · ${esc(WAL[m.wallet]||'')}${part?' · частка з '+money(m.amount):''}${m.note?' · '+esc(m.note):''}</div></div><b style="color:var(--grn)">+${money(v)}</b></div>`}).join('')}
+  ${pays.map(m=>{const bl=m.billId&&S.billing[m.billId],v=payShare(m,o.id),part=v<(+m.amount||0)-.5;return`<div class="ref"><div><div style="color:var(--grn)">Оплата${bl?' · '+esc(billName(bl)):m.clientId?' від клієнта':' без рахунку'}</div><div class="muted" style="font-size:13px">${fmtD(m.date)} · ${esc(WAL[m.wallet]||'')}${part?' · частка з '+money(m.amount):''}${m.note?' · '+esc(m.note):''}</div>${beforeStart(m.date)?`<div style="font-size:13px;color:var(--red)">Не входить у залишки: дата раніша за ${fmtD(mset().date)}</div>`:''}</div><div class="row" style="gap:4px;flex-wrap:nowrap"><b style="color:var(--grn);white-space:nowrap">+${money(v)}</b><button class="btn g" data-a="mEdit" data-id="${esc(m.id)}" data-ctx="${esc(o.id)}">Змінити</button></div></div>`}).join('')}
   ${vPdfBill(o)}
   ${form||`<div class="row" style="margin-top:10px"><button class="btn" data-a="bNew" data-id="${esc(o.id)}">+ Записати рахунок</button><button class="btn p" data-a="payNew" data-id="${esc(o.id)}">+ Оплата від клієнта</button></div>`}</div>`;
 }
@@ -1924,19 +1928,19 @@ M.addEventListener('click',async e=>{
     case'cSave':a.disabled=true;await cSave();a.disabled=false;break;
     case'cDel':await del('clients',S.cdraft.id);S.cdraft=null;S.view='refs';toast('Контрагента видалено');render();break;
     case'mNew':S.mdraft=mNew(k.k);render();break;
-    case'mEdit':{const x=S.money[k.id];S.mdraft={...x,orderId:x.clientId&&!x.orderId?'c:'+x.clientId:x.orderId}}render();window.scrollTo(0,0);break;
+    case'mEdit':{const x=S.money[k.id];S.mdraft={...x,orderId:x.clientId&&!x.orderId?'c:'+x.clientId:x.orderId,ctx:k.ctx};S.bdraft=null}render();if(k.ctx)toForm();else window.scrollTo(0,0);break;
     case'mCancel':S.mdraft=null;render();break;
     case'mSave':a.disabled=true;await mSave();break;
     case'monM':{const m=S.monM||today().slice(0,7),[y,mo]=m.split('-').map(Number);S.monM=ds(new Date(y,mo-1+(+k.k),1)).slice(0,7);render();break}
     case'msSave':a.disabled=true;await msSave();break;
-    case'bNew':S.mdraft=null;S.bdraft=newBill(S.orders[k.id].clientId,k.id,k.id);render();break;
-    case'bNewC':S.mdraft=null;S.bdraft=newBill(k.id,'',k.id);render();break;
-    case'payClient':S.bdraft=null;S.mdraft=mNew('in',{ctx:k.id,category:'client',orderId:'c:'+k.id});render();break;
-    case'bEdit':{const b=S.billing[k.id];S.mdraft=null;S.bdraft={id:b.id,clientId:billClient(b),number:b.number||'',date:b.date,note:b.note||'',createdAt:b.createdAt,ctx:k.ctx,lines:Object.fromEntries(billLines(b).map(l=>[l.orderId,l.amount]))};render();break}
-    case'payBill':S.bdraft=null;S.mdraft=payDraft(k.ctx,S.view==='order'?k.ctx:'',k.id);render();break;
+    case'bNew':S.mdraft=null;S.bdraft=newBill(S.orders[k.id].clientId,k.id,k.id);render();toForm();break;
+    case'bNewC':S.mdraft=null;S.bdraft=newBill(k.id,'',k.id);render();toForm();break;
+    case'payClient':S.bdraft=null;S.mdraft=mNew('in',{ctx:k.id,category:'client',orderId:'c:'+k.id});render();toForm();break;
+    case'bEdit':{const b=S.billing[k.id];S.mdraft=null;S.bdraft={id:b.id,clientId:billClient(b),number:b.number||'',date:b.date,note:b.note||'',createdAt:b.createdAt,ctx:k.ctx,lines:Object.fromEntries(billLines(b).map(l=>[l.orderId,l.amount]))};render();toForm();break}
+    case'payBill':S.bdraft=null;S.mdraft=payDraft(k.ctx,S.view==='order'?k.ctx:'',k.id);render();toForm();break;
     case'bCancel':S.bdraft=null;render();break;
     case'bSave':a.disabled=true;await bSave();break;
-    case'payNew':S.bdraft=null;S.mdraft=payDraft(k.id,k.id);render();break;
+    case'payNew':S.bdraft=null;S.mdraft=payDraft(k.id,k.id);render();toForm();break;
     case'fixOpen':{const x=S[k.c][k.id];S.fix[k.id]={qty:x.qty,date:x.date,ttn:x.ttn||'',ply:x.ply||'sub',sum:x.sum||'',invoiceId:x.invoiceId||''};S.ui={['e'+k.id]:true};render();break}
     case'fixClose':delete S.fix[k.id];S.ui={};render();break;
     case'fixPly':S.fix[k.id].ply=k.k;render();break;
